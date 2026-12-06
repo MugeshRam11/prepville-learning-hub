@@ -1,3 +1,8 @@
+import EvaluationAnswerRenderer from '@/components/admin/EvaluationAnswerRenderer';
+import ExamShell from '@/components/unified-exam/ExamShell';
+import {ExamModeProvider} from '@/contexts/ExamModeContext';
+import {mapToAnswerBlockType} from '@/lib/answerBlockTypeMap';
+import type {UnifiedExamData, UnifiedAnswer} from '@/types/answerBlock';
 import QuestionDiagram from '@/components/QuestionDiagram';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -68,6 +73,7 @@ interface SessionQuestionItem {
 }
 
 interface RevealedSolution {
+  editor_config?: object; answer_type:string; answer:unknown; earned:number|null; maximum:number;
   part_label: string | null;
   answer_key: string | null;
   solution: string | null;
@@ -80,6 +86,15 @@ const difficultyBadgeColors: Record<string, string> = {
   hard: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/30 dark:text-rose-400 dark:border-rose-800'
 };
 
+function StudyHint({item,component}:{item:string;component:string}) {
+  const [hint,setHint]=useState<string | null>(null);
+  return hint === null ? <Button variant="outline" onClick={async ()=>{
+    const {data,error}=await supabase.rpc('study_hints',{p_item:item});
+    if (error) { toast.error('Could not load the hint'); return; }
+    setHint(data.find(h=>h.component===component)?.hint ?? 'No hint available.');
+  }}>Show hint</Button> : <p role="status" className="whitespace-pre-wrap py-2">{hint}</p>;
+}
+
 const PracticeSessionWorkspace: React.FC = () => {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
@@ -87,6 +102,7 @@ const PracticeSessionWorkspace: React.FC = () => {
   // Session Data
   const [session, setSession] = useState<any | null>(null);
   const [questions, setQuestions] = useState<SessionQuestionItem[]>([]);
+  const [activePart,setActivePart]=useState<string|null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -281,7 +297,7 @@ const PracticeSessionWorkspace: React.FC = () => {
     if (solutionsMap[sessionQuestionId]) return;
     setLoadingSolution(true);
     try {
-      const { data: solRows, error } = await supabase.rpc('get_practice_question_solution', {
+      const { data: solRows, error } = await supabase.rpc('practice_review_v2', {
         p_session_question_id: sessionQuestionId
       });
       if (!error && solRows) {
@@ -378,7 +394,12 @@ const PracticeSessionWorkspace: React.FC = () => {
     if (!sessionId) return;
     setIsCompleting(true);
     try {
-      await flush();
+      try { await flush(); }
+      catch (error) {
+        if (!(error as Error).message?.includes('Paper deadline passed')) throw error;
+        toast.warning('Time expired. Only answers synced before the deadline will count.');
+        dirty.current.clear();
+      }
       const { data, error } = await supabase.rpc('complete_practice_session', {
         p_session_id: sessionId
       });
@@ -447,6 +468,32 @@ const PracticeSessionWorkspace: React.FC = () => {
   }
 
   if (!currentQ) return null;
+
+  if (session?.session_mode==='paper' && !session.is_completed) {
+    const responses:UnifiedAnswer[]=[];
+    const exam:UnifiedExamData={
+      id:session.id,title:session.title,subject:'Mathematics',duration:120,
+      totalMarks:questions.reduce((n,q)=>n+q.question.marks,0),
+      questions:questions.map((q,index)=>{
+        const multipart=q.question.question_type==='multi_part';
+        const parts=q.subquestions.map(p=>{
+          const answerBlockType=mapToAnswerBlockType(p.answer_type) ?? 'text_equation';
+          const content=multipart ? answers[q.id]?.[p.id] : answers[q.id];
+          if(content!=null) responses.push({questionId:q.id,subQuestionId:multipart?p.id:undefined,answerType:answerBlockType,content,timestamp:new Date(session.created_at)});
+          return {id:p.id,label:p.label,text:p.sub_question_text,imageUrl:p.sub_question_image_url ?? undefined,
+            marks:p.marks,answerBlockType,answerBlockConfig:p.answer_block_config};
+        });
+        return {id:q.id,questionNumber:index+1,questionText:q.question.question_text,
+          questionImageUrl:q.question.image_url ?? undefined,marks:q.question.marks,
+          ...(multipart ? {subQuestions:parts} : {answerBlockType:parts[0].answerBlockType,answerBlockConfig:parts[0].answerBlockConfig})};
+      })
+    };
+    return <ExamModeProvider initialMode="study"><ExamShell exam={exam} answers={responses}
+      activeId={currentQ.id} activePart={activePart} flags={flaggedIds} flag={toggleFlag}
+      navigate={(id,part)=>{setCurrentIndex(questions.findIndex(q=>q.id===id));setActivePart(part ?? null);}}
+      change={(id,value,part)=>{if(id===currentQ.id) handleAnswerChange(part ?? currentQ.question_id,value);}}
+      deadline={session.deadline_at} submit={handleCompleteSession}/></ExamModeProvider>;
+  }
 
   const isCurrentSubmitted = session?.is_completed || currentQ.attempt_status === 'submitted' || currentQ.attempt_status === 'evaluated';
   const currentSolutions = solutionsMap[currentQ.id] || [];
@@ -719,6 +766,7 @@ const PracticeSessionWorkspace: React.FC = () => {
                 <CardContent className="p-4">
                   {currentQ.subquestions.map(part => <div key={part.id} className="mb-4">
                     {currentQ.question.question_type === 'multi_part' && <p>Part ({part.label})</p>}
+                    {session?.session_mode==='study' && <StudyHint key={currentQ.id+part.id} item={currentQ.id} component={part.id}/>}
                     <InteractiveAnswerBlock key={part.id} questionId={currentQ.question_id} subQuestionId={part.id}
                       detectedType={part.answer_type as any} config={part.answer_block_config}
                       value={currentQ.question.question_type === 'multi_part' ? answers[currentQ.id]?.[part.id] ?? '' : answers[currentQ.id] ?? ''}
@@ -773,6 +821,8 @@ const PracticeSessionWorkspace: React.FC = () => {
                             </Badge>
                           )}
 
+                          {sol.editor_config && <EvaluationAnswerRenderer answerBlockType={sol.answer_type} answerBlockConfig={sol.editor_config} studentAnswer={JSON.stringify(sol.answer ?? {})} mode="student-review"/>}
+                          <p>{sol.earned == null ? "Pending review" : sol.earned+" / "+sol.maximum+" marks"}</p>
                           {sol.answer_key && (
                             <div className="bg-emerald-50/50 dark:bg-emerald-950/20 p-3 rounded-lg border border-emerald-200/50 dark:border-emerald-800/50">
                               <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block mb-1">
@@ -830,8 +880,15 @@ const PracticeSessionWorkspace: React.FC = () => {
                 <Button
                   variant="default"
                   size="sm"
-                  disabled={currentIndex >= totalCount - 1}
-                  onClick={() => setCurrentIndex((c) => Math.min(totalCount - 1, c + 1))}
+                  disabled={currentIndex >= totalCount - 1 && !(session?.session_mode==='study' && isCurrentSubmitted)}
+                  onClick={async () => {
+                    if(currentIndex<totalCount-1){setCurrentIndex(currentIndex+1);return;}
+                    const {data,error}=await supabase.from('practice_catalogue').select('id')
+                      .neq('id',currentQ.question_id).eq('attempt_status','unattempted')
+                      .order('created_at',{ascending:false}).order('id').limit(1);
+                    if(error){toast.error(error.message);return;}
+                    navigate(data?.length ? '/practice/question/'+data[0].id : '/practice');
+                  }}
                   className="h-8 text-xs gap-1 bg-indigo-600 hover:bg-indigo-700 text-white"
                 >
                   Next Question

@@ -29,10 +29,7 @@ const AdminProtectedRoute: React.FC<AdminProtectedRouteProps> = ({ children }) =
     );
   }
 
-  const isAdminDemo = typeof window !== 'undefined' && (localStorage.getItem('demo_is_admin') === 'true' || isDemo);
-  const isUserAdmin = !!user && role === 'admin';
-
-  const isAuthenticatedAdmin = isAdminDemo || isUserAdmin;
+  const isAuthenticatedAdmin = !!user && !isDemo && role === 'admin';
 
   if (!isAuthenticatedAdmin) {
     const isDev = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');

@@ -54,6 +54,7 @@ export const getActiveDomain = (): AppDomain => {
     pathname.startsWith('/login') ||
     pathname.startsWith('/register') ||
     pathname.startsWith('/forgot-password') ||
+    pathname.startsWith('/completed-tests') ||
     pathname.startsWith('/practice') ||
     pathname.startsWith('/mock-exams') ||
     pathname.startsWith('/subjects') ||

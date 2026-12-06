@@ -55,10 +55,12 @@ test('admin CSV import and publication, mobile selection, draft resume and paper
           data=(await db.query('select * from '+path+(value?' where '+key+'=$1':''),value?[value]:[])).rows;
         }
         if(path==='user_roles') data=(await db.query("select role from user_roles where user_id=$1 and role='admin'",[params.get('user_id').slice(3)])).rows;
+        if(path==='rpc/import_practice_questions') data=(await db.query('select import_practice_questions($1,$2) n',[body.p_batch,JSON.stringify(body.p_questions)])).rows[0].n;
         if(path==='rpc/save_bank_question') data=(await db.query('select save_bank_question($1,$2,$3) id',[JSON.stringify(body.p_question),body.p_id,body.p_batch])).rows[0].id;
         if(path==='question_bank' && req.method()==='PATCH') await db.query('update question_bank set review_status=$1,is_published=$2 where id=$3',[body.review_status,body.is_published,params.get('id').slice(3)]);
         if(path==='question_bank' && req.method()==='GET') data=(await db.query('select * from question_bank order by created_at desc limit 20')).rows;
         if(path==='question_answer_keys') data=(await db.query('select * from question_answer_keys')).rows;
+        if(path==='completed_assessments') data=(await db.query('select * from completed_assessments')).rows;
         if(path==='practice_catalogue') {
           const graded=params.has('is_correct');
           data=(await db.query('select * from practice_catalogue '+(graded?'where is_correct is not null ':'')+'order by created_at desc,id')).rows;
@@ -73,7 +75,7 @@ test('admin CSV import and publication, mobile selection, draft resume and paper
           await db.query('select save_practice_draft_answer($1,$2,$3)',[body.p_session_question_id,body.p_answer,body.p_time_spent_seconds]); data=true;
         }
         if(path==='rpc/complete_practice_session') data=(await db.query('select * from complete_practice_session($1)',[body.p_session_id])).rows;
-        if(path==='rpc/get_practice_question_solution') data=(await db.query('select * from get_practice_question_solution($1)',[body.p_session_question_id])).rows;
+        if(path==='rpc/practice_review_v2') data=(await db.query('select * from practice_review_v2($1)',[body.p_session_question_id])).rows;
         await route.fulfill({json:data,headers:{'content-range':'0-0/'+(total ?? data?.length ?? 1),'access-control-expose-headers':'content-range'}});
       } catch(e) {await route.fulfill({status:400,json:{message:e.message,code:e.code}});}
     });
@@ -93,10 +95,15 @@ test('admin CSV import and publication, mobile selection, draft resume and paper
     const imported=page.getByRole('row').filter({hasText:'Imported topic'});
     await imported.getByRole('button',{name:/publish/i}).click();
     await expect.poll(async ()=>(await db.query("select is_published from question_bank where topic='Imported topic'")).rows[0]?.is_published).toBe(true);
+    await page.screenshot({path:'test-results/v2-admin.png'});
     await login(student);
     await page.setViewportSize({width:390,height:844});
     await page.goto('/practice');
-    await expect(page).toHaveURL(/onboarding/);
+    await expect(page.getByRole('button',{name:'Create Your Own Test Paper'})).toBeVisible();
+    await page.setViewportSize({width:320,height:800});
+    await page.screenshot({path:'test-results/v2-mobile.png'});
+    await page.setViewportSize({width:390,height:844});
+    await page.goto('/onboarding');
     await page.getByLabel('Student name').fill('Demo learner');
     await page.getByRole('button',{name:'Save and continue'}).click();
     await page.getByLabel('MYP year').selectOption('3');
@@ -113,6 +120,7 @@ test('admin CSV import and publication, mobile selection, draft resume and paper
     for (const [idx,count] of [12,12,6].entries()) {
       const boxes=page.getByRole('checkbox');
       await expect(boxes).toHaveCount(count);
+      if (!idx) { await boxes.first().scrollIntoViewIfNeeded(); await page.screenshot({path:'test-results/v2-student.png'}); }
       for(let i=0;i<count;i++) await boxes.nth(i).check();
       await expect(page.getByText((idx===2?30:12*(idx+1))+' of 50 selected')).toBeVisible();
       if(idx<2) {
@@ -121,17 +129,24 @@ test('admin CSV import and publication, mobile selection, draft resume and paper
       }
     }
     await page.getByRole('button',{name:'Create Practice Paper',exact:true}).click();
+    await page.getByRole('button',{name:/Enter Fullscreen/}).click();
     const editor=page.getByRole('textbox',{name:'Mathematical solution editor'});
     await editor.fill('3');
     await expect.poll(async ()=>(await db.query("select count(*) n from practice_session_questions where attempt_status='draft'")).rows[0].n).toBe(1);
     await page.reload();
+    await page.getByRole('button',{name:/Enter Fullscreen/}).click();
     await expect(editor).toHaveValue('3');
-    await page.getByRole('button',{name:'Complete Session'}).click();
-    await page.getByRole('button',{name:'Yes, Finish & Score'}).click();
+    await page.getByRole('button',{name:'Submit',exact:true}).click();
+    await page.getByRole('button',{name:'Submit Exam',exact:true}).click();
     await expect(page.getByText('Practice Session Summary')).toBeVisible();
     await expect(page.getByText('3%',{exact:true})).toBeVisible();
+    await db.query("insert into test_attempts values($1,$2,$3,now(),'submitted')",[randomUUID(),student,mock]);
+    await page.goto('/completed-tests');
+    await expect(page.getByText('Pending review',{exact:true})).toBeVisible();
+    await expect(page.getByText('2 / 60 (3%)')).toBeVisible();
+    await page.screenshot({path:'test-results/v2-completed.png'});
     await page.goto('/practice');
-    await page.getByRole('button',{name:'Start Practice'}).first().click();
+    await page.getByRole('button',{name:'Re-practise'}).first().click();
     await editor.fill('3');
     await page.getByRole('button',{name:'Submit Answer',exact:true}).click();
     await expect(page.getByText('Answer Key',{exact:true})).toBeVisible();

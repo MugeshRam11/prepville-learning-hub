@@ -28,6 +28,7 @@ const MockExamSummary = lazy(() => import('@/pages/MockExamSummary'));
 const InteractiveMockDemo = lazy(() => import('@/pages/InteractiveMockDemo'));
 const UnifiedMockExam = lazy(() => import('@/pages/UnifiedMockExam'));
 const ExamSubmitted = lazy(() => import('@/pages/ExamSubmitted'));
+const CompletedTests = lazy(() => import('@/pages/CompletedTests'));
 const StudentExamResults = lazy(() => import('@/pages/StudentExamResults'));
 const ExamResults = lazy(() => import('@/pages/ExamResults'));
 const StudentAssignments = lazy(() => import('@/pages/StudentAssignments'));
@@ -283,6 +284,7 @@ export const StudentRoutes: React.FC = () => {
           </StudentProtectedRoute>
         }
       />
+      <Route path="/completed-tests" element={<StudentProtectedRoute><CompletedTests /></StudentProtectedRoute>} />
       <Route
         path={ROUTES.STUDENT.MOCK_EXAMS_RESULTS}
         element={

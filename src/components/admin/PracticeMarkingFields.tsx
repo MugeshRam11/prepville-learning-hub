@@ -1,3 +1,4 @@
+import {defaults, PracticeModeEditor, type EditorConfig} from './PracticeModeEditor';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -7,6 +8,8 @@ export interface PracticeAnswerConfig {
 }
 export interface MarkingFields {
   answer_type: string;
+  answer_key?:string;
+  editor_config?: EditorConfig;
   answer_config?: PracticeAnswerConfig;
   marking_rubric?: string[];
 }
@@ -19,12 +22,12 @@ export function PracticeMarkingFields({value,change}: {
       <Textarea value={(value.marking_rubric || []).join('\n')}
         onChange={event => change({marking_rubric: event.target.value.split('\n')})} />
     </label>
-    {value.answer_type === 'multiple_choice' ?
-      <label>Options (one per line, enter the correct letter as the answer key)
-        <Textarea value={(value.answer_config?.options || []).map(option => option.content).join('\n')}
-          onChange={event => change({answer_config: {options: event.target.value.split('\n').map((content,index) =>
-            ({id: String.fromCharCode(65 + index),content}))}})} />
-      </label> :
+    {value.answer_type in defaults ?
+      <PracticeModeEditor kind={value.answer_type} config={value.editor_config ?? (value.answer_type==='multiple_choice' ? {
+        ...defaults.multiple_choice(),options:(value.answer_config?.options ?? []).map((o,i)=>({...o,label:String.fromCharCode(65+i)})),
+        correctOptionIds:value.answer_key?[value.answer_key]:[]
+      } : undefined)} change={editor_config=>change({editor_config,...('correctOptionIds' in editor_config ?
+        {answer_key:editor_config.correctOptionIds.join(', ')} : {})})}/> :
       <label>Numeric tolerance
         <Input type="number" min="0" step="any" value={value.answer_config?.tolerance ?? 0}
           onChange={event => change({answer_config: {tolerance: Number(event.target.value)}})} />

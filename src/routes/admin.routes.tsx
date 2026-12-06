@@ -32,7 +32,7 @@ const NotFound = lazy(() => import('@/pages/NotFound'));
  * Root route guard for admin domain (/ or /admin)
  */
 const AdminRootGuard: React.FC = () => {
-  const { user, loading, isDemo } = useAdminAuth();
+  const { user, role, loading, isDemo } = useAdminAuth();
 
   if (loading) {
     return (
@@ -42,13 +42,7 @@ const AdminRootGuard: React.FC = () => {
     );
   }
 
-  const isAdminDemo = typeof window !== 'undefined' && (localStorage.getItem('demo_is_admin') === 'true' || isDemo);
-  const isUserAdmin = user && (
-    user.app_metadata?.role === 'admin' ||
-    user.user_metadata?.role === 'admin' ||
-    user.email?.includes('admin')
-  );
-  const isAuthenticatedAdmin = isAdminDemo || isUserAdmin;
+  const isAuthenticatedAdmin = !!user && !isDemo && role === 'admin';
 
   if (isAuthenticatedAdmin) {
     const isDev = window.location.pathname.startsWith('/admin');
@@ -56,7 +50,7 @@ const AdminRootGuard: React.FC = () => {
   }
 
   if (user && !isAuthenticatedAdmin) {
-    const userRole = user.app_metadata?.role || user.user_metadata?.role;
+    const userRole = role;
     if (userRole === 'student') {
       return <DomainRedirect domain="student" path={ROUTES.STUDENT.DASHBOARD} />;
     }
@@ -70,7 +64,7 @@ const AdminRootGuard: React.FC = () => {
  * Auth page guard for admin auth routes (/login, /admin/login, /forgot-password, /admin/forgot-password)
  */
 const AdminAuthGuard: React.FC<{ children: React.ReactElement }> = ({ children }) => {
-  const { user, loading, isDemo } = useAdminAuth();
+  const { user, role, loading, isDemo } = useAdminAuth();
 
   if (loading) {
     return (
@@ -80,13 +74,7 @@ const AdminAuthGuard: React.FC<{ children: React.ReactElement }> = ({ children }
     );
   }
 
-  const isAdminDemo = typeof window !== 'undefined' && (localStorage.getItem('demo_is_admin') === 'true' || isDemo);
-  const isUserAdmin = user && (
-    user.app_metadata?.role === 'admin' ||
-    user.user_metadata?.role === 'admin' ||
-    user.email?.includes('admin')
-  );
-  const isAuthenticatedAdmin = isAdminDemo || isUserAdmin;
+  const isAuthenticatedAdmin = !!user && !isDemo && role === 'admin';
 
   if (isAuthenticatedAdmin) {
     const isDev = window.location.pathname.startsWith('/admin');
@@ -94,7 +82,7 @@ const AdminAuthGuard: React.FC<{ children: React.ReactElement }> = ({ children }
   }
 
   if (user && !isAuthenticatedAdmin) {
-    const userRole = user.app_metadata?.role || user.user_metadata?.role;
+    const userRole = role;
     if (userRole === 'student') {
       return <DomainRedirect domain="student" path={ROUTES.STUDENT.DASHBOARD} />;
     }

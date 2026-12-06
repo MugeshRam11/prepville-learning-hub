@@ -17,6 +17,8 @@ export type Database = {
     Tables: {
       question_bank: {
         Row: {
+          unit: string
+          keywords: string[]
           id: string
           programme: string
           subject: string
@@ -145,6 +147,8 @@ export type Database = {
       }
       question_answer_keys: {
         Row: {
+          editor_config: Json | null
+          hint: string | null
           id: string
           question_id: string | null
           subquestion_id: string | null
@@ -193,6 +197,7 @@ export type Database = {
       }
       practice_sessions: {
         Row: {
+          deadline_at: string | null
           session_mode: "study" | "paper"
           completed_at: string | null
           evaluation_status: string
@@ -2728,9 +2733,10 @@ export type Database = {
       }
     }
     Views: {
-      practice_review_queue: { Row: { session_question_id: string; part_id: string; answer: Json; maximum: number; earned: number | null; evaluation: string; question_text: string; sub_question_text: string | null; answer_key: string; marking_rubric: Json; evaluated_at: string | null }; Relationships: [] }
+      practice_review_queue: { Row: { editor_config: Json; answer_type: string; session_question_id: string; part_id: string; answer: Json; maximum: number; earned: number | null; evaluation: string; question_text: string; sub_question_text: string | null; answer_key: string; marking_rubric: Json; evaluated_at: string | null }; Relationships: [] }
+      completed_assessments: { Row: { id: string; source: 'admin_mock' | 'student_paper'; title: string; completed_at: string | null; status: string; earned: number | null; possible: number | null }; Relationships: [] }
       practice_catalogue: { Row: Database['public']['Tables']['question_bank']['Row'] & {
-        search_document: string; attempt_status: string; is_correct: boolean | null
+        part_count: number; search_document: string; attempt_status: string; is_correct: boolean | null
       }; Relationships: [] }
       user_progress_summary: {
         Row: {
@@ -2810,6 +2816,9 @@ export type Database = {
           total_questions: number
         }[]
       }
+      import_practice_questions: { Args: {p_batch:string;p_questions:Json}; Returns:number }
+      practice_review_v2: { Args: {p_session_question_id:string}; Returns: {part_label:string;answer_key:string;solution:string;marking_rubric:Json;editor_config:Json;answer_type:string;answer:Json;earned:number|null;maximum:number}[] }
+      study_hints: { Args: { p_item: string }; Returns: {component: string; hint: string}[] }
       get_practice_question_solution: {
         Args: {
           p_session_question_id: string

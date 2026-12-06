@@ -151,14 +151,14 @@ export const AITutorChat = ({ subject, isOpen, onClose, mode = 'learner' }: AITu
         initial={{ scale: 0, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0, opacity: 0 }}
-        className="fixed bottom-6 right-6 z-50"
+        data-tutor-launcher className="fixed bottom-6 right-6 z-50"
       >
         {/* Glow ring animation */}
         <div className="absolute inset-0 rounded-full animate-ping bg-gradient-to-r from-blue-400 to-purple-500 opacity-30" />
         <div className="absolute -inset-1 rounded-full bg-gradient-to-r from-blue-400 via-purple-500 to-pink-500 opacity-50 blur-md animate-pulse" />
         
         <motion.button
-          onClick={() => setIsExpanded(true)}
+          aria-label="Open AI tutor" onClick={() => setIsExpanded(true)}
           whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.95 }}
           className="relative w-16 h-16 rounded-full bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 text-white shadow-2xl flex items-center justify-center cursor-pointer border-2 border-white/20"

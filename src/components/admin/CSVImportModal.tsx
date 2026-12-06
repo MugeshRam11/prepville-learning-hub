@@ -25,6 +25,17 @@ interface CSVImportModalProps {
 }
 
 interface ParsedRow {
+  external_id?:string;
+  part_label?:string;
+  part_text?:string;
+  part_image_url?:string;
+  unit?:string;
+  keywords?:string;
+  hint?:string;
+  answer_type?:string;
+  answer_config?:string;
+  editor_config?:string;
+  marking_rubric?:string;
   programme?: string;
   subject?: string;
   myp_year?: string;
@@ -115,7 +126,7 @@ MYP,mathematics,Year 3,Number,Fractions and Percentages,easy,Simplify,"Simplify 
           const qText = row.question_text?.trim();
           if (!qText) {
             rowErrors.push('Missing question_text');
-          } else if (seenQuestions.has(qText.toLowerCase())) {
+          } else if (!row.part_label && seenQuestions.has(qText.toLowerCase())) {
             rowErrors.push('Duplicate question text in this CSV');
           } else {
             seenQuestions.add(qText.toLowerCase());
@@ -197,33 +208,50 @@ MYP,mathematics,Year 3,Number,Fractions and Percentages,easy,Simplify,"Simplify 
   const invalidRows = validatedRows.filter((r) => !r.isValid);
 
   const handleImport = async () => {
-    if (validRows.length === 0) return;
+    if (!validRows.length || invalidRows.length) return;
     setImporting(true);
     setGlobalError(null);
 
     try {
-      let importedCount = 0;
-
-      const batch = crypto.randomUUID();
-      const errors: string[] = [];
-      let duplicates = invalidRows.filter(row => row.errors.some(message => message.includes('Duplicate'))).length;
-      let rejected = invalidRows.length - duplicates;
-      for (const item of validRows) {
-        const row = item.data;
-        const { error } = await supabase.rpc('save_bank_question', {
-          p_batch: batch, p_question: practiceQuestion.parse({ ...row, programme: row.programme?.trim(), subject: row.subject?.trim(),
-            strand: row.strand?.trim(), myp_year: row.myp_year?.trim(), marks: Number(row.marks),
-            difficulty: row.difficulty?.trim().toLowerCase() || 'medium', question_type: 'single',
-            answer_type: 'text_equation', review_status: 'review_pending', is_published: false })
-        });
-        if (error) {
-          if (error.code === '23505') duplicates++;
-          else rejected++;
-          errors.push('Row ' + item.rowNumber + ': ' + error.message);
-        } else importedCount++;
+      const groups=new Map<string,ParsedRow[]>();
+      for(const {data:row,rowNumber} of validRows){
+        const external=row.external_id?.trim().toLowerCase();
+        if ((row.part_label || row.part_text) && !(external && row.part_label?.trim() && row.part_text?.trim()))
+          throw new Error('Row '+rowNumber+' needs external_id, part_label and part_text together');
+        const key=external ? 'id:'+external : 'row:'+rowNumber;
+        const group=groups.get(key) ?? [];
+        group.push(row);
+        groups.set(key,group);
       }
-      const summary = 'Batch ' + batch + ' · Imported ' + importedCount + ' · Rejected ' + rejected + ' · Duplicates ' + duplicates;
-      setGlobalError([summary, ...errors].join(' | '));
+      const component=(row:ParsedRow)=>({
+        marks:Number(row.marks),answer_key:row.answer_key,solution:row.solution,hint:row.hint,
+        answer_type:row.answer_type?.trim() || 'text_equation',
+        marking_rubric:row.marking_rubric?.split('|'),
+        answer_config:row.answer_config ? JSON.parse(row.answer_config) : {},
+        editor_config:row.editor_config ? JSON.parse(row.editor_config) : undefined
+      });
+      const questions=Array.from(groups.values(),rows=>{
+        const row=rows[0];
+        const metadata=(r:ParsedRow)=>[r.question_text,r.myp_year,r.strand,r.topic,r.subtopic,r.unit,r.keywords,r.difficulty,r.image_url,r.command_term];
+        if(rows.some(r=>JSON.stringify(metadata(r))!==JSON.stringify(metadata(row)) || !!r.part_label!==!!row.part_label)
+          || new Set(rows.map(r=>r.part_label?.trim().toLowerCase())).size!==rows.length)
+          throw new Error('Conflicting parent fields or duplicate labels for '+row.external_id);
+        const parts=row.part_label ? rows.map(r=>({...component(r),label:r.part_label?.trim(),
+          sub_question_text:r.part_text,sub_question_image_url:r.part_image_url || null})) : [];
+        const parsed=practiceQuestion.parse({
+          programme:row.programme?.trim(),subject:row.subject?.trim(),strand:row.strand?.trim(),myp_year:row.myp_year?.trim(),
+          question_text:row.question_text,image_url:row.image_url || null,topic:row.topic,subtopic:row.subtopic,
+          unit:row.unit,keywords:row.keywords?.split(','),command_term:row.command_term,
+          difficulty:row.difficulty?.trim().toLowerCase() || 'medium',review_status:'review_pending',is_published:false,
+          ...(parts.length ? {question_type:'multi_part',answer_type:'text_equation',marks:parts.reduce((n,p)=>n+p.marks,0),subquestions:parts}
+            : {question_type:'single',...component(row)})
+        });
+        return {...parsed,external_id:row.external_id};
+      });
+      const {data,error}=await supabase.rpc('import_practice_questions',{p_batch:crypto.randomUUID(),p_questions:JSON.parse(JSON.stringify(questions))});
+      if(error) throw error;
+      const summary='Imported '+data+' parent question(s) for review.';
+      setGlobalError(summary);
       toast.info(summary);
       onSuccess();
     } catch (err: any) {
@@ -244,7 +272,7 @@ MYP,mathematics,Year 3,Number,Fractions and Percentages,easy,Simplify,"Simplify 
           </DialogTitle>
           <DialogDescription>
             Import questions into the canonical Question Bank. Imported questions are safely set to
-            <strong> Review Pending</strong> (unpublished) until verified by an educator.
+            <strong> Review Pending</strong> (unpublished) until verified by an educator. For multipart questions repeat the parent fields and external_id on each row. Supply part_label, part_text, marks and answer_key in display order. Any invalid row blocks the batch.
           </DialogDescription>
         </DialogHeader>
 
@@ -311,7 +339,7 @@ MYP,mathematics,Year 3,Number,Fractions and Percentages,easy,Simplify,"Simplify 
                 {invalidRows.length > 0 && (
                   <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-200 text-xs">
                     <XCircle className="w-3.5 h-3.5 mr-1" />
-                    {invalidRows.length} Invalid Row(s) (Excluded)
+                    {invalidRows.length} Invalid Row(s) (fix before import)
                   </Badge>
                 )}
               </div>
@@ -390,7 +418,7 @@ MYP,mathematics,Year 3,Number,Fractions and Percentages,easy,Simplify,"Simplify 
           </Button>
           <Button
             onClick={handleImport}
-            disabled={validRows.length === 0 || importing || parsing}
+            disabled={validRows.length === 0 || invalidRows.length > 0 || importing || parsing}
             className="bg-indigo-600 hover:bg-indigo-700 text-white"
           >
             {importing ? (

@@ -27,7 +27,7 @@ interface PracticeSessionGeneratorModalProps {
     strand?: string;
     topic?: string;
     difficulty?: string;
-    question_type?: string;
+    unit?: string; keywords?: string;
   };
 }
 
@@ -53,9 +53,14 @@ export const PracticeSessionGeneratorModal: React.FC<PracticeSessionGeneratorMod
   const [strand, setStrand] = useState<string>(initialFilters?.strand || 'all');
   const [difficulty, setDifficulty] = useState<string>(initialFilters?.difficulty || 'all');
   const [topic,setTopic] = useState(initialFilters?.topic || '');
-  const [kind,setKind] = useState(initialFilters?.question_type || '');
+  const [units,setUnits] = useState(initialFilters?.unit || '');
+  const [keywords,setKeywords] = useState(initialFilters?.keywords || '');
+  const [minutes,setMinutes] = useState("");
+  const [marks,setMarks] = useState('');
+  const [weak,setWeak] = useState(false);
+  const split = (value:string) => value.split(',').map(x=>x.trim()).filter(Boolean);
   const identity = React.useRef({signature: '', token: crypto.randomUUID()});
-  const [unattemptedOnly, setUnattemptedOnly] = useState(true);
+  const [unattemptedOnly, setUnattemptedOnly] = useState(false);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,7 +71,9 @@ export const PracticeSessionGeneratorModal: React.FC<PracticeSessionGeneratorMod
         myp_year: mypYear !== 'all' ? mypYear : null,
         strand: strand !== 'all' ? strand : null,
         difficulty: difficulty !== 'all' ? difficulty : null,
-        topic: topic.trim() || null, question_type: kind || null,
+        ...(split(topic).length ? {topics:split(topic)} : {}),
+        ...(split(units).length ? {units:split(units)} : {}),
+        keywords, minutes:minutes ? Number(minutes) : null, target_marks: marks ? Number(marks) : null, weak_topics: weak,
         unattempted_only: unattemptedOnly
       };
 
@@ -101,11 +108,11 @@ export const PracticeSessionGeneratorModal: React.FC<PracticeSessionGeneratorMod
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl font-bold">
             <Sparkles className="w-5 h-5 text-indigo-600" />
-            Generate Custom Practice Session
+            Create Your Own Test Paper
           </DialogTitle>
           <DialogDescription>
             Assemble a custom practice exam paper of up to 50 questions tailored to your chosen
@@ -114,15 +121,17 @@ export const PracticeSessionGeneratorModal: React.FC<PracticeSessionGeneratorMod
         </DialogHeader>
 
         <form onSubmit={handleGenerate} className="space-y-5 py-2">
-          <Input aria-label="Topic" placeholder="Topic" value={topic} onChange={e=>setTopic(e.target.value)} />
-          <select aria-label="Question type" value={kind} onChange={e=>setKind(e.target.value)}>
-            <option value="">All types</option><option value="single">Single</option><option value="multi_part">Multi-part</option>
-          </select>
+          <label className="block">Units (comma separated)<Input value={units} onChange={e=>setUnits(e.target.value)} /></label>
+          <label className="block">Topics (comma separated)<Input value={topic} onChange={e=>setTopic(e.target.value)} /></label>
+          <label className="block">Keywords<Input value={keywords} onChange={e=>setKeywords(e.target.value)} /></label>
+          <label className="block">Time limit in minutes (optional, starts when created)<Input type="number" min={1} max={480} value={minutes} onChange={e=>setMinutes(e.target.value)} /></label>
+          <label className="block">Exact total marks (optional)<Input type="number" min={1} step={1} value={marks} onChange={e=>setMarks(e.target.value)} /></label>
+          <label className="flex gap-2"><input type="checkbox" checked={weak} onChange={e=>setWeak(e.target.checked)} />Focus on my weak topics</label>
           {/* Session Title */}
           <div>
             <Label className="text-xs font-semibold text-slate-700">Session Name</Label>
             <Input
-              value={title}
+              aria-label="Session name" value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Algebra & Trig Exam Prep"
               className="mt-1 h-9"
@@ -209,7 +218,7 @@ export const PracticeSessionGeneratorModal: React.FC<PracticeSessionGeneratorMod
               </div>
             </div>
             <Switch
-              checked={unattemptedOnly}
+              aria-label="Unattempted questions only" checked={unattemptedOnly}
               onCheckedChange={setUnattemptedOnly}
             />
           </div>

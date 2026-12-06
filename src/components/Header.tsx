@@ -11,6 +11,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { redirectToDomain } from '@/lib/domain';
 import {
+  CheckCircle2,
   GraduationCap,
   Play,
   BarChart3,
@@ -42,6 +43,7 @@ const Header = () => {
     { href: '/study-materials', label: 'Study Materials', icon: Library },
     { href: '/videos', label: 'Videos', icon: Play },
     { href: '/mock-exams/select', label: 'Mock Exams', icon: GraduationCap },
+    { href: '/completed-tests', label: 'Completed Tests', icon: CheckCircle2 },
     { href: '/results', label: 'Results', icon: Trophy },
     { href: '/analytics', label: 'Analytics', icon: BarChart3 },
     { href: '/notifications', label: 'Notifications', icon: Bell, badge: true },

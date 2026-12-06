@@ -29,6 +29,7 @@ interface UnifiedExamHeaderProps {
   title: string;
   subject: string;
   duration: number;
+  deadline?:string|null;
   totalMarks: number;
   answeredCount: number;
   totalQuestions: number;
@@ -41,7 +42,7 @@ interface UnifiedExamHeaderProps {
 const UnifiedExamHeader: React.FC<UnifiedExamHeaderProps> = ({
   title,
   subject,
-  duration,
+  duration,deadline,
   totalMarks,
   answeredCount,
   totalQuestions,
@@ -50,27 +51,22 @@ const UnifiedExamHeader: React.FC<UnifiedExamHeaderProps> = ({
   onSubmit,
   isConnected
 }) => {
-  const [timeRemaining, setTimeRemaining] = useState(duration * 60);
-  const [showTimeWarning, setShowTimeWarning] = useState(false);
-
-  useEffect(() => {
-    if (timeRemaining <= 0) return;
-
-    const timer = setInterval(() => {
-      setTimeRemaining(prev => {
-        const newTime = prev - 1;
-        if (newTime === 600 && !showTimeWarning) {
-          setShowTimeWarning(true);
-        }
-        if (newTime <= 0) {
-          onSubmit();
-        }
-        return newTime;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [timeRemaining, showTimeWarning, onSubmit]);
+  const [end] = useState(()=>deadline===null ? null : deadline ? Date.parse(deadline) : Date.now()+duration*60000);
+  const remaining=()=>end===null ? 0 : Math.max(0,Math.ceil((end-Date.now())/1000));
+  const [timeRemaining,setTimeRemaining]=useState(remaining);
+  const showTimeWarning=end!==null && timeRemaining<=600;
+  const sent=React.useRef(false);
+  useEffect(()=>{
+    if(end===null) return;
+    const timer=setInterval(()=>setTimeRemaining(remaining()),500);
+    return ()=>clearInterval(timer);
+  },[end]);
+  useEffect(()=>{
+    if(end!==null && timeRemaining===0 && !sent.current){
+      sent.current=true;
+      onSubmit();
+    }
+  },[end,timeRemaining,onSubmit]);
 
   const formatTime = (seconds: number) => {
     const hrs = Math.floor(seconds / 3600);
@@ -159,10 +155,10 @@ const UnifiedExamHeader: React.FC<UnifiedExamHeaderProps> = ({
               </div>
             )}
 
-            {/* Submit */}
+            <span role="timer" className="font-mono text-sm">{end===null?'Untimed':formatTime(timeRemaining)}</span>
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button className="gap-2 bg-gradient-to-r from-violet-500 to-indigo-600 hover:from-violet-600 hover:to-indigo-700 text-white shadow-md shadow-violet-500/20 rounded-xl">
+                <Button aria-label="Submit" className="gap-2 bg-gradient-to-r from-violet-500 to-indigo-600 hover:from-violet-600 hover:to-indigo-700 text-white shadow-md shadow-violet-500/20 rounded-xl">
                   <Send className="w-4 h-4" />
                   <span className="hidden sm:inline">Submit</span>
                 </Button>
@@ -184,7 +180,7 @@ const UnifiedExamHeader: React.FC<UnifiedExamHeaderProps> = ({
                       </p>
                       <p className="text-sm">
                         <span className="font-medium">Time remaining:</span>{' '}
-                        {formatTime(timeRemaining)}
+                        {end===null?'Untimed':formatTime(timeRemaining)}
                       </p>
                     </div>
                     {answeredCount < totalQuestions && (

@@ -27,7 +27,7 @@ import logo from '@/assets/prep-ville-logo.svg';
 
 const StudentRegister = () => {
   const navigate = useNavigate();
-  const { signUp, user } = useStudentAuth();
+  const { signUp, user, role } = useStudentAuth();
   
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -38,18 +38,18 @@ const StudentRegister = () => {
 
   useEffect(() => {
     if (user) {
-      const userRole = user.app_metadata?.role || user.user_metadata?.role;
+      const userRole = role;
       if (userRole === 'admin') {
         redirectToDomain('admin', '/dashboard');
       } else {
         navigate('/dashboard', { replace: true });
       }
     }
-  }, [user, navigate]);
+  }, [user, role, navigate]);
 
   const handleStudentRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password || !username) {
+    if (!email || !password) {
       toast.error('Please fill in all required fields');
       return;
     }
@@ -61,9 +61,11 @@ const StudentRegister = () => {
 
     setLoading(true);
     try {
-      const { error } = await signUp(email, password, username);
+      const { error, confirmationRequired } = await signUp(email, password, username);
       if (error) {
         toast.error(error.message || 'Registration failed. Please try again.');
+      } else if (confirmationRequired) {
+        toast.info('Check your email for a confirmation link before signing in.');
       } else {
         toast.success('Account created successfully! Welcome to PrepVille.');
         navigate('/dashboard', { replace: true });
@@ -233,7 +235,7 @@ const StudentRegister = () => {
 
           {/* Form */}
           <form onSubmit={handleStudentRegister} className="space-y-4">
-            {/* Full Name / Username */}
+            {/* Name (optional) */}
             <div>
               <Label htmlFor="reg-username" className="text-xs font-bold text-slate-700 mb-1.5 block">
                 Full Name / Username
@@ -245,7 +247,6 @@ const StudentRegister = () => {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 className="h-11 border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-blue-600 focus:border-transparent text-sm bg-slate-50/50 focus:bg-white transition-all"
-                required
               />
             </div>
 

@@ -40,6 +40,7 @@ export interface QuestionBankItem {
   strand: string;
   myp_year: string;
   difficulty: string;
+  unit: string; part_count: number;
   question_type: string;
   marks: number;
   created_at: string;
@@ -67,11 +68,7 @@ const STRANDS = [
 
 const MYP_YEARS = ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5'] as const;
 
-const QUESTION_TYPES = [
-  { value: 'all', label: 'All Types' },
-  { value: 'single', label: 'Single' },
-  { value: 'multi_part', label: 'Multi-part' }
-];
+
 
 const difficultyBadgeColors: Record<string, string> = {
   easy: 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
@@ -96,21 +93,35 @@ const Practice: React.FC = () => {
 
   const requestSequence = React.useRef(0);
   const [topic, setTopic] = useState('');
-  const [graded, setGraded] = useState(false);
   // Filters
   const [search, setSearch] = useState('');
   const [selectedStrand, setSelectedStrand] = useState('all');
   const [selectedYear, setSelectedYear] = useState('all');
   const [selectedDifficulty, setSelectedDifficulty] = useState('all');
-  const [selectedType, setSelectedType] = useState('all');
+  const [unit, setUnit] = useState('');
   const [attemptFilter, setAttemptFilter] = useState('all');
 
   const [selected, setSelected] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
   const manualToken = React.useRef(crypto.randomUUID());
+  const selectionKey='practice-selection/'+user?.id;
+  useEffect(()=>{
+    setSelected([]);
+    manualToken.current=crypto.randomUUID();
+    if (!user?.id) return;
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(selectionKey) || 'null');
+      if (Array.isArray(saved?.ids) && saved.ids.length<=50 && saved.ids.every((id:unknown)=>typeof id==='string') && typeof saved.token==='string') {
+        setSelected(saved.ids);
+        manualToken.current=saved.token;
+      }
+    } catch { /* Selection still works in memory when storage is unavailable. */ }
+  },[selectionKey]);
   const selectQuestions = (ids: string[]) => {
     manualToken.current = crypto.randomUUID();
     setSelected(ids);
+    try { sessionStorage.setItem(selectionKey,JSON.stringify({ids,token:manualToken.current})); }
+    catch { /* Keep the in-memory selection. */ }
   };
   const createSelected = async () => {
     setCreating(true);
@@ -120,6 +131,7 @@ const Practice: React.FC = () => {
         p_filters: { question_ids: selected, request_id: manualToken.current }
       });
       if (error) throw error;
+      selectQuestions([]);
       navigate('/practice/session/' + data[0].session_id);
     } catch (error) { toast.error((error as Error).message); }
     finally { setCreating(false); }
@@ -131,12 +143,6 @@ const Practice: React.FC = () => {
   const [sessions, setSessions] = useState<PracticeSessionRecord[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    supabase.from('practice_catalogue').select('id').not('is_correct', 'is', null).limit(1)
-      .then(({data}) => { if (active) setGraded(Boolean(data?.length)); });
-    return () => { active = false; };
-  }, [user?.id]);
   // Fetch Questions from Question Bank
   const fetchQuestions = useCallback(async () => {
     const request = ++requestSequence.current;
@@ -144,11 +150,12 @@ const Practice: React.FC = () => {
     try {
       let query = supabase
         .from('practice_catalogue')
-        .select('id, question_text, image_url, topic, subtopic, strand, myp_year, difficulty, question_type, marks, created_at, attempt_status, is_correct', { count: 'exact' });
+        .select('id, question_text, image_url, topic, subtopic, strand, myp_year, difficulty, unit, part_count, question_type, marks, created_at, attempt_status, is_correct', { count: 'exact' });
       if (topic.trim()) query = query.ilike('topic', '%' + topic.trim() + '%');
       if (attemptFilter === 'unattempted') query = query.eq('attempt_status', 'unattempted');
       if (attemptFilter === 'attempted') query = query.neq('attempt_status', 'unattempted');
-      if (attemptFilter === 'correct' || attemptFilter === 'incorrect') query = query.eq('is_correct', attemptFilter === 'correct');
+      if (attemptFilter === 'solved') query = query.eq('is_correct', true);
+      if (attemptFilter === 'unsolved') query = query.or('is_correct.is.null,is_correct.eq.false');
       if (selectedStrand !== 'all') {
         query = query.eq('strand', selectedStrand);
       }
@@ -158,8 +165,8 @@ const Practice: React.FC = () => {
       if (selectedDifficulty !== 'all') {
         query = query.eq('difficulty', selectedDifficulty);
       }
-      if (selectedType !== 'all') {
-        query = query.eq('question_type', selectedType);
+      if (unit.trim()) {
+        query = query.ilike('unit', unit.trim());
       }
       if (search.trim()) {
         query = query.textSearch('search_document', search.trim(), { type: 'plain', config: 'simple' });
@@ -183,7 +190,7 @@ const Practice: React.FC = () => {
     } finally {
       if (request === requestSequence.current) setLoadingQuestions(false);
     }
-  }, [selectedStrand, selectedYear, selectedDifficulty, selectedType, search, page, topic, attemptFilter, user?.id]);
+  }, [selectedStrand, selectedYear, selectedDifficulty, unit, search, page, topic, attemptFilter, user?.id]);
 
   // Fetch User Practice Sessions
   const fetchSessions = useCallback(async () => {
@@ -226,7 +233,7 @@ const Practice: React.FC = () => {
     setSelectedStrand('all');
     setSelectedYear('all');
     setSelectedDifficulty('all');
-    setSelectedType('all');
+    setUnit('');
     setAttemptFilter('all');
     setPage(1);
   };
@@ -246,14 +253,13 @@ const Practice: React.FC = () => {
                   <Badge variant="secondary" className="bg-indigo-500/20 text-indigo-200 border-indigo-400/30 text-xs px-2.5 py-0.5">
                     IB MYP Mathematics
                   </Badge>
-                  <span className="text-xs text-indigo-300">Independent Question Bank</span>
+                  <span className="text-xs text-indigo-300 hidden sm:inline">Independent Question Bank</span>
                 </div>
                 <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-white">
-                  Practice Mathematics
+                  Practice Questions
                 </h1>
                 <p className="text-sm md:text-base text-indigo-200/90 max-w-2xl">
-                  Explore individual MYP Mathematics questions, build precision with step-by-step solutions,
-                  or generate an adaptive practice session of up to 50 questions tailored to your learning goals.
+                  Study one question at a time or build a paper with up to 50 questions.
                 </p>
               </div>
 
@@ -261,16 +267,16 @@ const Practice: React.FC = () => {
                 <Button
                   size="lg"
                   onClick={() => setGeneratorOpen(true)}
-                  className="bg-indigo-500 hover:bg-indigo-600 text-white font-semibold shadow-lg shadow-indigo-500/25 gap-2"
+                  className="px-3 sm:px-8 bg-indigo-500 hover:bg-indigo-600 text-white font-semibold shadow-lg shadow-indigo-500/25 gap-2"
                 >
                   <Sparkles className="w-5 h-5 text-amber-300" />
-                  Create My Practice Paper
+                  Create Your Own Test Paper
                 </Button>
               </div>
             </div>
 
             {/* Quick Strand Navigation Chips */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-8 pt-6 border-t border-indigo-800/60">
+            <div className="hidden sm:grid sm:grid-cols-4 gap-3 mt-8 pt-6 border-t border-indigo-800/60">
               {STRANDS.map((st) => (
                 <button
                   key={st}
@@ -297,7 +303,7 @@ const Practice: React.FC = () => {
         <section className="container max-w-7xl mx-auto px-4 mt-6">
           <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as 'bank' | 'sessions')} className="w-full">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4">
-              <TabsList className="bg-muted p-1 rounded-xl">
+              <TabsList className="bg-muted p-1 rounded-xl w-full sm:w-auto h-auto flex-wrap">
                 <TabsTrigger value="bank" className="gap-2 px-4 py-2 font-medium">
                   <BookOpen className="w-4 h-4" />
                   Question Bank
@@ -307,7 +313,7 @@ const Practice: React.FC = () => {
                 </TabsTrigger>
                 <TabsTrigger value="sessions" className="gap-2 px-4 py-2 font-medium">
                   <Clock className="w-4 h-4" />
-                  My Practice Sessions
+                  My Sessions
                   {sessions.length > 0 && (
                     <Badge variant="secondary" className="ml-1 text-xs">
                       {sessions.length}
@@ -333,7 +339,7 @@ const Practice: React.FC = () => {
                     <div className="relative sm:col-span-2 lg:col-span-1">
                       <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                       <Input
-                        placeholder="Search question / topic..."
+                        aria-label="Search practice questions" placeholder="Search questions, units or keywords"
                         value={search}
                         onChange={(e) => {
                           setSearch(e.target.value);
@@ -404,39 +410,21 @@ const Practice: React.FC = () => {
                       </SelectContent>
                     </Select>
 
-                    {/* Question Type Filter */}
-                    <Select
-                      value={selectedType}
-                      onValueChange={(val) => {
-                        setSelectedType(val);
-                        setPage(1);
-                      }}
-                    >
-                      <SelectTrigger className="h-9 text-sm">
-                        <SelectValue placeholder="All Types" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {QUESTION_TYPES.map((t) => (
-                          <SelectItem key={t.value} value={t.value}>
-                            {t.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <Input aria-label="Unit" placeholder="Unit" value={unit} onChange={e=>{setUnit(e.target.value);setPage(1);}} />
                   </div>
 
                   {/* Secondary filter chips & Reset */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-muted-foreground font-medium">Attempt Status:</span>
                       <select aria-label="Attempt status" value={attemptFilter} onChange={e => {setAttemptFilter(e.target.value); setPage(1);}}>
-                        {['all','unattempted','attempted', ...(graded ? ['correct','incorrect'] : [])].map(status =>
+                        {['all','unattempted','attempted', 'solved','unsolved'].map(status =>
                           <option key={status} value={status}>{status}</option>)}
                       </select>
                       <Input aria-label="Topic" placeholder="Topic" value={topic} onChange={e => {setTopic(e.target.value); setPage(1);}} />
                     </div>
 
-                    {(search || selectedStrand !== 'all' || selectedYear !== 'all' || selectedDifficulty !== 'all' || selectedType !== 'all' || attemptFilter !== 'all') && (
+                    {(search || selectedStrand !== 'all' || selectedYear !== 'all' || selectedDifficulty !== 'all' || unit.trim() || attemptFilter !== 'all') && (
                       <Button variant="ghost" size="sm" onClick={resetFilters} className="h-7 text-xs text-muted-foreground hover:text-foreground gap-1">
                         <RotateCcw className="w-3 h-3" />
                         Reset Filters
@@ -508,7 +496,7 @@ const Practice: React.FC = () => {
                               {q.strand}
                             </span>
                             <h3 className="text-sm font-bold text-foreground line-clamp-1 group-hover:text-indigo-600 transition-colors">
-                              {q.subtopic || q.topic}
+                              {[q.unit, q.topic, q.subtopic].filter(Boolean).join(' · ')} · {q.part_count} parts
                             </h3>
                           </div>
                         </CardHeader>
@@ -541,7 +529,7 @@ const Practice: React.FC = () => {
                               className="h-8 text-xs gap-1.5 font-medium bg-indigo-600 hover:bg-indigo-700 text-white"
                               onClick={() => navigate(`/practice/question/${q.id}`)}
                             >
-                              <span>Start Practice</span>
+                              <span>{isCompleted ? 'Re-practise' : 'Start Practice'}</span>
                               <ArrowRight className="w-3 h-3" />
                             </Button>
                           </div>
@@ -706,14 +694,14 @@ const Practice: React.FC = () => {
         }}
         initialFilters={{
           topic: topic.trim() || undefined,
-          question_type: selectedType === 'all' ? undefined : selectedType,
+          unit: unit.trim(), keywords: search.trim(),
           myp_year: selectedYear !== 'all' ? selectedYear : undefined,
           strand: selectedStrand !== 'all' ? selectedStrand : undefined,
           difficulty: selectedDifficulty !== 'all' ? selectedDifficulty : undefined
         }}
       />}
 
-      <GlobalChatbot subject="Mathematics" />
+      <div className="max-sm:[&_[data-tutor-launcher]]:relative max-sm:[&_[data-tutor-launcher]]:ml-auto max-sm:[&_[data-tutor-launcher]]:w-fit"><GlobalChatbot subject="Mathematics" /></div>
     </div>
   );
 };

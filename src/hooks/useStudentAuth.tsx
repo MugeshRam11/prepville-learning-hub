@@ -10,7 +10,7 @@ interface StudentAuthContextType {
   role: UserAppRole | null;
   loading: boolean;
   isDemo: boolean;
-  signUp: (email: string, password: string, username: string) => Promise<{ error: any }>;
+  signUp: (email: string, password: string, username: string) => Promise<{ error: any; confirmationRequired:boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: any, role?: UserAppRole }>;
   resetPassword: (email: string) => Promise<{ error: any }>;
   signInDemoStudent: () => void;
@@ -102,13 +102,12 @@ export const StudentAuthProvider: React.FC<{ children: React.ReactNode }> = ({ c
       options: {
         emailRedirectTo: `${window.location.origin}/auth/callback`,
         data: {
-          username: username,
-          role: 'student'
+          username: username.trim() || undefined
         }
       }
     });
 
-    return { error };
+    return { error, confirmationRequired: !data.session };
   };
 
   const signIn = async (email: string, password: string) => {

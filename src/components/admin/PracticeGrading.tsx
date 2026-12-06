@@ -1,3 +1,4 @@
+import EvaluationAnswerRenderer from '@/components/admin/EvaluationAnswerRenderer';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
@@ -37,6 +38,7 @@ export function PracticeGrading() {
           if(error) toast.error(error.message); else {toast.success('Marks saved');refresh(v=>v+1);}
         }}>
         <p>{renderFinalText(r.question_text)}</p>{r.sub_question_text && <p>{renderFinalText(r.sub_question_text)}</p>}
+        {r.editor_config && <EvaluationAnswerRenderer answerBlockType={r.answer_type} answerBlockConfig={r.editor_config} studentAnswer={JSON.stringify(r.answer ?? {})} mode="admin-review"/>}
         <p>Student answer {renderFinalText(typeof r.answer === 'string' ? r.answer : JSON.stringify(r.answer))}</p>
         <p>Expected answer {renderFinalText(r.answer_key)}</p>
         {Array.isArray(r.marking_rubric) && r.marking_rubric.map((line,i)=><p key={i}>{renderFinalText(String(line))}</p>)}

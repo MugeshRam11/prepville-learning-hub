@@ -28,7 +28,7 @@ import logo from '@/assets/prep-ville-logo.svg';
 
 const AdminLogin = () => {
   const navigate = useNavigate();
-  const { user, role, signIn } = useAdminAuth();
+  const { user, role, signIn, isDemo } = useAdminAuth();
   
   const [email, setEmail] = useState('admin@prepville.com');
   const [password, setPassword] = useState('');
@@ -39,13 +39,7 @@ const AdminLogin = () => {
 
   useEffect(() => {
     const checkAdmin = async () => {
-      const isAdminDemo = localStorage.getItem('demo_is_admin') === 'true';
-      if (isAdminDemo) {
-        navigate('/admin', { replace: true });
-        return;
-      }
-
-      if (user && role) {
+      if (user && role && !isDemo) {
         if (role === 'student') {
           toast.error('Student account detected. Redirecting to Student Portal...');
           redirectToDomain('student', '/dashboard');
@@ -55,7 +49,7 @@ const AdminLogin = () => {
       }
     };
     checkAdmin();
-  }, [navigate, user, role]);
+  }, [navigate, user, role, isDemo]);
 
   const handleAdminSignIn = async (e: React.FormEvent) => {
     e.preventDefault();

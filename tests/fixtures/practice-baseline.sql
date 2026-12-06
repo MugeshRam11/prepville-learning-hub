@@ -39,3 +39,6 @@ alter table auth.users add column email_confirmed_at timestamptz default now();
 alter table auth.users add column email text;
 
 alter table profiles add column email text,add column avatar_id integer,add column avatar_emoji text,add column avatar_name text;
+alter table mock_tests add column title text;
+create table test_attempts(id uuid primary key,user_id uuid,test_id uuid,completed_at timestamptz,submission_status text);
+create table exam_evaluations(test_attempt_id uuid,student_id uuid,evaluation_status text,final_score numeric,final_marks jsonb,created_at timestamptz default now());

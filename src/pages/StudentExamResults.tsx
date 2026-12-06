@@ -52,6 +52,10 @@ const StudentExamResults = () => {
 
   const fetchResults = async () => {
     setLoading(true);
+    setEvaluation(null);
+    setQuestionEvals([]);
+    setTestMeta(null);
+    setStatus("");
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { navigate('/auth'); return; }
@@ -62,10 +66,17 @@ const StudentExamResults = () => {
         .select('*, test_attempts(answers, score, total_questions, completed_at, time_taken_seconds)')
         .eq('test_attempt_id', attemptId)
         .eq('student_id', user.id)
-        .single();
+        .order('created_at', {ascending:false, nullsFirst:false}).limit(1).maybeSingle();
 
       if (evalError) throw evalError;
 
+      if (!evalData) {
+        const {data, error} = await supabase.from('completed_assessments').select('id')
+          .eq('id', attemptId).eq('source','admin_mock').maybeSingle();
+        if (error || !data) throw error || new Error('Attempt unavailable');
+        setStatus('pending_review');
+        return;
+      }
       setEvaluation(evalData);
       setStatus(evalData.evaluation_status);
 
@@ -116,6 +127,8 @@ const StudentExamResults = () => {
     );
   }
 
+  if (!status) return <main className="p-8">Result unavailable. <a href="/completed-tests">Return to Completed Tests</a></main>;
+
   // Pending states
   if (status !== 'finalized') {
     return (
@@ -127,7 +140,7 @@ const StudentExamResults = () => {
               <Clock className="w-12 h-12 text-amber-500 mx-auto" />
               <h2 className="text-xl font-bold">Evaluation In Progress</h2>
               <p className="text-muted-foreground text-sm">
-                {status === 'pending_review' && 'Your exam is awaiting evaluation. Results will be available within 24 hours.'}
+                {status === 'pending_review' && 'Your exam is awaiting evaluation.'}
                 {status === 'ai_evaluated' && 'AI evaluation is complete. An evaluator will review your results shortly.'}
                 {status === 'manually_evaluated' && 'Your exam has been evaluated and is being finalized.'}
               </p>

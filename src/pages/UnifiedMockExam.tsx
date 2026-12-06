@@ -5,13 +5,8 @@ import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import UnifiedExamHeader from '@/components/unified-exam/UnifiedExamHeader';
-import QuestionNavigator from '@/components/unified-exam/QuestionNavigator';
-import ExamSourcePanel from '@/components/unified-exam/ExamSourcePanel';
-import ExamQuestionCardsPanel from '@/components/unified-exam/ExamQuestionCardsPanel';
 import ExamSyncOverlay from '@/components/unified-exam/ExamSyncOverlay';
-import ExamLockdown from '@/components/unified-exam/ExamLockdown';
-import ExamCursor from '@/components/unified-exam/ExamCursor';
+import ExamShell from '@/components/unified-exam/ExamShell';
 import { ExamModeProvider, useExamMode } from '@/contexts/ExamModeContext';
 import { ExamSyncProvider, useExamSync } from '@/contexts/ExamSyncContext';
 import { useAutoSave } from '@/hooks/useAutoSave';
@@ -142,7 +137,7 @@ const UnifiedMockExamContent = () => {
 
             const { data: testMeta } = await supabase
               .from('mock_tests')
-              .select('title, subject, topic')
+              .select('title, subject, topic, time_limit_minutes')
               .eq('id', resolvedTestId)
               .single();
             
@@ -151,7 +146,7 @@ const UnifiedMockExamContent = () => {
               title: testMeta?.title || title || 'Mock Examination',
               subject: testMeta?.subject || subject || 'Mathematics',
               topic: testMeta?.topic || topic,
-              duration: 120,
+              duration: testMeta?.time_limit_minutes || 120,
               totalMarks,
               questions: unifiedQuestions
             });
@@ -357,15 +352,6 @@ const UnifiedMockExamContent = () => {
   // Get active question object
   const activeQuestion = examData?.questions.find(q => q.id === activeQuestionId) || null;
 
-  const handleLockdownViolation = useCallback((type: string, count: number) => {
-    toast.warning(`Security violation: ${type} (${count})`);
-  }, []);
-
-  const handleMaxViolations = useCallback(() => {
-    toast.error('Maximum violations reached — auto-submitting exam');
-    handleSubmit();
-  }, [handleSubmit]);
-
   const loadingScreen = (
     <div className="h-screen flex items-center justify-center bg-gradient-to-br from-indigo-100 via-violet-50 to-sky-100 dark:from-indigo-950/30 dark:via-violet-950/20 dark:to-sky-950/30">
       <motion.div
@@ -384,70 +370,11 @@ const UnifiedMockExamContent = () => {
     </div>
   );
 
-  return (
-    <ExamLockdown
-      enabled={true}
-      onViolation={handleLockdownViolation}
-      maxViolations={3}
-      onMaxViolations={handleMaxViolations}
-    >
-      {isLoading || !examData ? loadingScreen : (
-        <div className={cn(
-          "h-screen flex flex-col exam-grid-bg exam-cursor-none overflow-hidden transition-all",
-          focusMode.isActive && "focus-mode-container"
-        )}>
-          <ExamCursor />
-          <ExamSyncOverlay onForceNavigate={() => navigate('/mock-exams/select')} />
-
-          <UnifiedExamHeader
-            title={examData.title}
-            subject={examData.subject}
-            duration={examData.duration}
-            totalMarks={examData.totalMarks}
-            answeredCount={getAnsweredCount()}
-            totalQuestions={examData.questions.length}
-            totalParts={getTotalQuestionSlots()}
-            answeredParts={getAnsweredCount()}
-            onSubmit={handleSubmit}
-            isConnected={syncContext?.isConnected}
-          />
-
-          {/* Split layout: Navigator | Source Panel | Question Cards */}
-          <div className="flex-1 min-h-0 grid grid-cols-[auto_1fr] lg:grid-cols-[auto_minmax(300px,2fr)_minmax(300px,2.4fr)] overflow-hidden">
-            {/* Left: Question Navigator */}
-            {!focusMode.isActive && (
-              <QuestionNavigator
-                examData={examData}
-                answers={answers}
-                activeQuestionId={activeQuestionId}
-                activeSubQuestionId={activeSubQuestionId}
-                onNavigate={handleNavigate}
-                flaggedQuestions={flaggedQuestions}
-                onToggleFlag={handleToggleFlag}
-                scrollContainerRef={rightPanelRef}
-              />
-            )}
-
-            {/* Center: Source / Extract Panel — visible on lg+ */}
-            <ExamSourcePanel
-              question={activeQuestion}
-              className="hidden lg:flex border-r border-violet-500/10 min-h-0"
-            />
-
-            {/* Right: Sub-question Cards */}
-            <ExamQuestionCardsPanel
-              question={activeQuestion}
-              answers={answers}
-              onAnswerChange={handleAnswerChange}
-              activeSubQuestionId={activeSubQuestionId}
-              scrollRef={rightPanelRef}
-              className="min-w-0 min-h-0"
-            />
-          </div>
-        </div>
-      )}
-    </ExamLockdown>
-  );
+  if (isLoading || !examData) return loadingScreen;
+  return <ExamShell exam={examData} answers={answers} activeId={activeQuestionId} activePart={activeSubQuestionId}
+    flags={flaggedQuestions} navigate={handleNavigate} flag={handleToggleFlag} change={handleAnswerChange}
+    submit={handleSubmit} scrollRef={rightPanelRef} connected={syncContext.isConnected}
+    overlay={<ExamSyncOverlay onForceNavigate={()=>navigate('/mock-exams/select')}/>}/>;
 };
 
 // Inner wrapper with sync
