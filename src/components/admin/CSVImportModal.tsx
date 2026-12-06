@@ -26,6 +26,7 @@ interface CSVImportModalProps {
 
 interface ParsedRow {
   external_id?:string;
+  part_keywords?:string;
   part_label?:string;
   part_text?:string;
   part_image_url?:string;
@@ -237,7 +238,7 @@ MYP,mathematics,Year 3,Number,Fractions and Percentages,easy,Simplify,"Simplify 
           || new Set(rows.map(r=>r.part_label?.trim().toLowerCase())).size!==rows.length)
           throw new Error('Conflicting parent fields or duplicate labels for '+row.external_id);
         const parts=row.part_label ? rows.map(r=>({...component(r),label:r.part_label?.trim(),
-          sub_question_text:r.part_text,sub_question_image_url:r.part_image_url || null})) : [];
+          tags:r.part_keywords?.split(","),sub_question_text:r.part_text,sub_question_image_url:r.part_image_url || null})) : [];
         const parsed=practiceQuestion.parse({
           programme:row.programme?.trim(),subject:row.subject?.trim(),strand:row.strand?.trim(),myp_year:row.myp_year?.trim(),
           question_text:row.question_text,image_url:row.image_url || null,topic:row.topic,subtopic:row.subtopic,

@@ -143,13 +143,14 @@ create constraint trigger validate_editor_publication after insert or update on 
 deferrable initially deferred for each row execute function practice_private.check_editor_publication();
 
 -- Additive catalogue metadata. Keep the original vector for legacy clients.
-alter table public.question_bank add column unit text not null default '',
+alter table public.question_subquestions add column tags text[] not null default '{}';
+alter table public.question_bank add column part_search text not null default '', add column unit text not null default '',
  add column keywords text[] not null default '{}';
 create function practice_private.bank_terms(tags text[]) returns text
  language sql immutable parallel safe set search_path='' as $$select array_to_string(tags,' ')$$;
 alter table public.question_bank add column catalogue_terms tsvector generated always as
  (to_tsvector('simple',coalesce(topic,'')||' '||coalesce(question_text,'')||' '||coalesce(subtopic,'')||' '||
- coalesce(command_term,'')||' '||unit||' '||practice_private.bank_terms(keywords))) stored;
+ coalesce(command_term,'')||' '||unit||' '||practice_private.bank_terms(keywords)||' '||part_search)) stored;
 create index bank_terms_idx on public.question_bank using gin(catalogue_terms);
 create index bank_unit_idx on public.question_bank(lower(unit),myp_year,difficulty) where is_published and review_status='approved';
 create or replace function public.save_bank_question(p_question jsonb,p_id uuid default null,p_batch uuid default null)
@@ -213,9 +214,9 @@ begin
      if nullif(trim(part.sub_question_text),'') is null or nullif(trim(part.label),'') is null or part.id=any(parts)
        then raise exception 'Invalid part'; end if;
      part.id:=case when revision then gen_random_uuid() else coalesce(part.id,gen_random_uuid()) end;
-     insert into public.question_subquestions(id,question_id,label,marks,answer_type,answer_config,command_term,sub_question_text,sub_question_image_url,order_index)
-     values(part.id,qid,part.label,part.marks,part.answer_type,coalesce(part.answer_config,'{}'),part.command_term,part.sub_question_text,part.sub_question_image_url,cardinality(parts))
-     on conflict(id) do update set label=part.label,marks=part.marks,answer_type=part.answer_type,
+     insert into public.question_subquestions(id,question_id,label,tags,marks,answer_type,answer_config,command_term,sub_question_text,sub_question_image_url,order_index)
+     values(part.id,qid,part.label,array(select distinct lower(trim(tag)) from unnest(part.tags) tag where trim(tag)<>'' order by 1),part.marks,part.answer_type,coalesce(part.answer_config,'{}'),part.command_term,part.sub_question_text,part.sub_question_image_url,cardinality(parts))
+     on conflict(id) do update set label=part.label,tags=excluded.tags,marks=part.marks,answer_type=part.answer_type,
      answer_config=excluded.answer_config,sub_question_image_url=part.sub_question_image_url,command_term=part.command_term,sub_question_text=part.sub_question_text,order_index=cardinality(parts);
      insert into public.question_answer_keys(subquestion_id,answer_key,solution,hint,editor_config,marking_rubric)
      values(part.id,coalesce(item->>'answer_key',''),item->>'solution',item->>'hint',case when part.answer_type in ('multiple_choice','graph_plot','drag_drop','arrange_order','image_drop','image_fill_blanks','venn_drag') then item->'editor_config' end,coalesce(item->'marking_rubric','[]'))
@@ -232,6 +233,8 @@ begin
    marking_rubric=coalesce(p_question->'marking_rubric',question_answer_keys.marking_rubric);
  end if;
  delete from public.question_subquestions where question_id=qid and not(id=any(parts));
+ update public.question_bank set part_search=coalesce((select string_agg(p.sub_question_text||' '||array_to_string(p.tags,' '),' ' order by p.order_index)
+   from public.question_subquestions p where p.question_id=qid),'') where id=qid;
  return qid;
 end $$;
 revoke all on function public.save_bank_question(jsonb,uuid,uuid) from public,anon;
@@ -531,3 +534,13 @@ begin
  is_correct=case when not pending then total=q.marks end,attempt_status=case when pending then 'submitted' else 'evaluated' end,
  evaluated_at=case when not pending then now() end where id=sqid;
 end $$;
+
+create or replace function practice_private.capture_prompt(qid uuid) returns jsonb language sql stable set search_path='' as $$
+ select jsonb_build_object('id',q.id,'question_text',q.question_text,'image_url',q.image_url,'strand',q.strand,
+ 'unit',q.unit,'keywords',q.keywords,'topic',q.topic,'subtopic',q.subtopic,'myp_year',q.myp_year,'difficulty',q.difficulty,'marks',q.marks,'question_type',q.question_type,
+ 'answer_type',q.answer_type,'answer_config',q.answer_config,'parts',coalesce((select jsonb_agg(jsonb_build_object(
+ 'id',p.id,'tags',p.tags,'label',p.label,'sub_question_text',p.sub_question_text,'sub_question_image_url',p.sub_question_image_url,
+ 'marks',p.marks,'answer_type',p.answer_type,'answer_block_config',p.answer_config||jsonb_build_object('type',p.answer_type))
+ order by p.order_index) from public.question_subquestions p where p.question_id=q.id),'[]'::jsonb))
+ from public.question_bank q where q.id=qid
+$$;

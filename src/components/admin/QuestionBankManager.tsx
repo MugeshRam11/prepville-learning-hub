@@ -1,3 +1,5 @@
+import InteractiveAnswerBlock from '@/components/unified-exam/InteractiveAnswerBlock';
+import {mapToAnswerBlockType} from '@/lib/answerBlockTypeMap';
 import {initialConfig, practiceModes, type EditorConfig} from './PracticeModeEditor';
 import QuestionMediaUploader from './QuestionMediaUploader';
 import QuestionDiagram from '@/components/QuestionDiagram';
@@ -78,7 +80,18 @@ export interface BankQuestion {
   solution?: string;
 }
 
+function AnswerPreview({item}:{item:BankQuestion|BankSubquestion}) {
+  const [value,setValue]=useState<unknown>('');
+  const type=mapToAnswerBlockType(item.answer_type) ?? 'text_equation';
+  return <section className="overflow-x-auto rounded border p-3">
+    <h4 className="mb-2 font-semibold">Try the student input</h4>
+    <InteractiveAnswerBlock questionId={item.id ?? 'preview'} detectedType={type}
+      config={{...item.answer_config,type}} value={value} onChange={setValue} allowTypeChange={false}/>
+  </section>;
+}
+
 export interface BankSubquestion {
+  tags?:string;
   id?: string;
   question_id?: string;
   label: string;
@@ -311,6 +324,7 @@ export const QuestionBankManager: React.FC = () => {
         subs = subData.map((s: any) => ({
           id: s.id,
           question_id: s.question_id,
+          tags: (s.tags ?? []).join(", "),
           label: s.label,
           marks: s.marks,
           answer_type: s.answer_type,
@@ -438,7 +452,7 @@ export const QuestionBankManager: React.FC = () => {
       const { data: savedId, error } = await supabase.rpc('save_bank_question', {
         p_id: editingId,
         p_question: practiceQuestion.parse({ ...payload, editor_config: formData.editor_config, hint: formData.hint, answer_config: {...formData.answer_config}, marking_rubric: formData.marking_rubric, answer_key: formData.answer_key, solution: formData.solution,
-          subquestions: formData.subquestions.map(part => ({ ...part, editor_config: part.editor_config, answer_config: {...part.answer_config} })) })
+          subquestions: formData.subquestions.map(part => ({ ...part, tags:part.tags?.split(","), editor_config: part.editor_config, answer_config: {...part.answer_config} })) })
       });
       if (error) throw error;
 
@@ -1151,6 +1165,7 @@ export const QuestionBankManager: React.FC = () => {
                         </div>
 
                         <div className="col-span-2">
+                          <label>Keywords for {sub.label} (comma separated)<Input value={sub.tags || ''} onChange={e=>setFormData({...formData,subquestions:formData.subquestions.map((p,i)=>i===idx?{...p,tags:e.target.value}:p)})}/></label>
                           <label>Study hint for {sub.label}<Input value={sub.hint || ''} onChange={e=>setFormData({...formData,subquestions:formData.subquestions.map((p,i)=>i===idx?{...p,hint:e.target.value}:p)})}/></label>
                           {sub.answer_type!=='multiple_choice' && <>
                           <Label className="text-[10px] text-muted-foreground font-semibold">Protected Answer Key *</Label>
@@ -1288,6 +1303,7 @@ export const QuestionBankManager: React.FC = () => {
                         {renderFinalText(sub.sub_question_text)}
                         <QuestionDiagram value={sub.sub_question_image_url} label={'Part '+sub.label+' diagram'}/>
                       </div>
+                      <AnswerPreview item={sub}/>
                       {sub.answer_key && (
                         <div className="p-2 bg-amber-50/60 rounded border border-amber-200/60 text-xs">
                           <span className="font-semibold text-amber-900">Part ({sub.label}) Key: </span>
@@ -1299,7 +1315,7 @@ export const QuestionBankManager: React.FC = () => {
                 </div>
               )}
 
-              {/* Single Question Admin Solution Display */}
+              {previewQuestion.question_type==='single' && <AnswerPreview item={previewQuestion}/>}
               {previewQuestion.question_type === 'single' && (
                 <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-lg space-y-1">
                   <div className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1.5">

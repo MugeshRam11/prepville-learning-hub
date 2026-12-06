@@ -16,12 +16,13 @@ test('Practice migrations, authoring, student ownership, evaluation and 10k cata
   for(const file of (await readdir('supabase/migrations')).filter(f=>f>='20260808').sort()) {
     try {
       const migration=await readFile('supabase/migrations/'+file,'utf8');
-      if(file.endsWith('_practice_v2.sql')){
+      if(file.endsWith('_practice_v2.sql') || file.endsWith('_shared_attempt_sync.sql')){
+        const relation=file.endsWith('_practice_v2.sql')?'public.completed_assessments':'practice_private.mock_runs';
         const before=await row('select count(*) n from question_bank');
         await db.exec('begin');
         await db.exec(migration);
         await db.exec('rollback');
-        assert.equal((await row("select to_regclass('public.completed_assessments') v")).v,null);
+        assert.equal((await row("select to_regclass($1) v",[relation])).v,null);
         assert.deepEqual(await row('select count(*) n from question_bank'),before);
       }
       await db.exec(migration);
@@ -48,7 +49,7 @@ test('Practice migrations, authoring, student ownership, evaluation and 10k cata
   const batch=randomUUID();
   await save({...input,question_text:'Imported'},null,batch);
   await assert.rejects(save({...input,question_text:'Imported'},null,batch),/Duplicate/);
-  const part={label:'a',marks:1,answer_type:'short_answer',sub_question_text:'Solve',answer_key:'3'};
+  const part={label:'a',tags:['Substitution'],marks:1,answer_type:'short_answer',sub_question_text:'Solve',answer_key:'3'};
   const multi={...input,question_type:'multi_part',subquestions:[part,{...part,label:'b',answer_type:'working_box'}]};
   await assert.rejects(save({...multi,marks:3}),/sum/);
   assert.equal((await row('select count(*) n from question_bank')).n,3);
@@ -59,6 +60,10 @@ test('Practice migrations, authoring, student ownership, evaluation and 10k cata
   await db.exec("insert into question_bank(programme,topic,question_text,myp_year) values('DP','Unreleased','Restricted','Year 5')");
   await as('anon');
   await assert.rejects(save(input));
+  for(const sql of ['insert into question_bank default values','update question_bank set marks=999','delete from question_bank']){
+    try { assert.equal((await db.query(sql)).affectedRows,0); }
+    catch(error){assert.equal(error.code,'42501');}
+  }
   await as('authenticated',student);
   assert.equal((await row('select count(*) n from question_answer_keys')).n,0);
   assert.equal((await row('select count(*) n from question_bank')).n,2);
@@ -72,6 +77,7 @@ test('Practice migrations, authoring, student ownership, evaluation and 10k cata
   await assert.rejects(create(2,{question_ids:[id,id]}),/unique/);
   assert.equal((await row("select count(*) n from practice_catalogue where unit='Unit 2' and search_document @@ plainto_tsquery('simple','balance inverse')")).n,2);
   await assert.rejects(create(2,{target_marks:5}),/No exact/);
+  assert.equal((await row("select id from practice_catalogue where search_document @@ plainto_tsquery('simple','substitution')")).id,multiId);
   const filters={target_marks:4,question_ids:[id,multiId],request_id:randomUUID()};
   const paper=await create(2,filters);
   assert.equal(await create(2,filters),paper);
@@ -234,6 +240,14 @@ test('Practice migrations, authoring, student ownership, evaluation and 10k cata
   assert.equal(Number(result.possible),10);
   const focused=await create(1,{weak_topics:true,units:['Unit 2'],unattempted_only:true});
   assert.equal((await row('select question_id from practice_session_questions where session_id=$1',[focused])).question_id,unseen);
+  await as('authenticated',admin);
+  for(let i=0;i<40;i++) await save({...input,topic:'Exact inventory',question_text:'Budget '+i,marks:2});
+  await as('authenticated',student);
+  const budget={topics:['Exact inventory'],target_marks:30};
+  const fifteen=await create(15,budget);
+  assert.deepEqual(await row("select count(distinct question_id)::int n,sum((prompt->>'marks')::int)::int marks from practice_session_questions where session_id=$1",[fifteen]),{n:15,marks:30});
+  await assert.rejects(create(15,{...budget,target_marks:31}),/No exact/);
+  await assert.rejects(create(50,{topics:budget.topics}),/Only 40/);
   const timed=await create(1,{question_ids:[unseen],minutes:5});
   const timedItem=await row('select id from practice_session_questions where session_id=$1',[timed]);
   assert.ok((await row('select deadline_at from practice_sessions where id=$1',[timed])).deadline_at);

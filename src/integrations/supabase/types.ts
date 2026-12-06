@@ -91,6 +91,7 @@ export type Database = {
       }
       question_subquestions: {
         Row: {
+          tags:string[]
           id: string
           question_id: string
           label: string
@@ -197,6 +198,7 @@ export type Database = {
       }
       practice_sessions: {
         Row: {
+          source: "study" | "student_paper"
           deadline_at: string | null
           session_mode: "study" | "paper"
           completed_at: string | null

@@ -25,7 +25,7 @@ export const practiceQuestion = z.object({
   is_published:z.boolean(),review_status:z.enum(['draft','review_pending','approved','archived','rejected']),
   ...answer,
   subquestions:z.array(z.object({
-    id:z.string().uuid().optional(),label:z.string().min(1),marks:z.number().int().positive(),
+    tags:z.array(z.string().trim()).optional(),id:z.string().uuid().optional(),label:z.string().min(1),marks:z.number().int().positive(),
     sub_question_text:z.string().trim().min(1),sub_question_image_url:z.string().refine(v=>!v || (/^\/(?!\/)|^https:\/\//i.test(v) && !/[\\\s]/.test(v)), 'Invalid image URL').nullable().optional(),
     command_term:z.string().nullable().optional(),...answer
   })).optional()
