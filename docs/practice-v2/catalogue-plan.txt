@@ -1,0 +1,72 @@
+ℹ 50-question generation ms 305.2
+ℹ Limit  (cost=3951.41..3951.44 rows=12 width=32) (actual time=101.779..101.900 rows=12 loops=1)
+  Buffers: shared hit=589
+  InitPlan 1
+    ->  Result  (cost=0.00..0.02 rows=1 width=16) (never executed)
+  ->  Sort  (cost=3951.09..3963.62 rows=5012 width=32) (actual time=101.610..101.785 rows=132 loops=1)
+        Sort Key: q.created_at DESC, q.id
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=589
+        ->  WindowAgg  (cost=3748.79..3749.50 rows=5012 width=32) (actual time=81.168..91.705 rows=10000 loops=1)
+              Buffers: shared hit=589
+              ->  Hash Left Join  (cost=197.80..3686.85 rows=5012 width=24) (actual time=4.326..63.086 rows=10000 loops=1)
+                    Hash Cond: (q.id = h.question_id)
+                    Filter: (COALESCE(h.attempt_status, 'unattempted'::text) = 'unattempted'::text)
+                    Buffers: shared hit=589
+                    ->  Bitmap Heap Scan on question_bank q  (cost=161.50..3624.22 rows=10023 width=24) (actual time=1.488..38.032 rows=10000 loops=1)
+                          Recheck Cond: ((myp_year = ANY ('{"Year 1","Year 2","Year 3","Year 4","Year 5"}'::text[])) AND (myp_year = 'Year 2'::text) AND (difficulty = 'medium'::text))
+                          Filter: (is_published AND (programme = 'MYP'::text) AND (subject = 'mathematics'::text) AND (review_status = 'approved'::text) AND (unit = 'Number sense'::text) AND ((is_published AND (review_status = 'approved'::text) AND (programme = 'MYP'::text) AND (subject = 'mathematics'::text) AND (myp_year IS NOT NULL)) OR has_role((InitPlan 1).col1, 'admin'::text)) AND (catalogue_terms @@ '''ratio'' & ''proportion'''::tsquery))
+                          Heap Blocks: exact=527
+                          Buffers: shared hit=536
+                          ->  Bitmap Index Scan on idx_qb_filters  (cost=0.00..158.99 rows=10066 width=0) (actual time=1.150..1.151 rows=10000 loops=1)
+                                Index Cond: ((myp_year = ANY ('{"Year 1","Year 2","Year 3","Year 4","Year 5"}'::text[])) AND (myp_year = 'Year 2'::text) AND (difficulty = 'medium'::text))
+                                Buffers: shared hit=9
+                    ->  Hash  (cost=36.28..36.28 rows=2 width=48) (actual time=2.785..2.869 rows=10 loops=1)
+                          Buckets: 1024  Batches: 1  Memory Usage: 5kB
+                          Buffers: shared hit=53
+                          ->  Subquery Scan on h  (cost=36.25..36.28 rows=2 width=48) (actual time=2.666..2.825 rows=10 loops=1)
+                                Buffers: shared hit=53
+                                ->  Unique  (cost=36.25..36.26 rows=2 width=74) (actual time=2.656..2.784 rows=10 loops=1)
+                                      Buffers: shared hit=53
+                                      InitPlan 2
+                                        ->  Result  (cost=0.00..0.02 rows=1 width=16) (actual time=0.025..0.028 rows=1 loops=1)
+                                      InitPlan 3
+                                        ->  Result  (cost=0.00..0.02 rows=1 width=16) (actual time=0.011..0.014 rows=1 loops=1)
+                                      InitPlan 4
+                                        ->  Result  (cost=0.00..0.02 rows=1 width=16) (never executed)
+                                      InitPlan 13
+                                        ->  Result  (cost=0.00..0.02 rows=1 width=16) (never executed)
+                                      InitPlan 14
+                                        ->  Result  (cost=0.00..0.02 rows=1 width=16) (never executed)
+                                      ->  Sort  (cost=36.15..36.15 rows=2 width=74) (actual time=2.650..2.734 rows=11 loops=1)
+                                            Sort Key: sq.question_id, ((sq.attempt_status = ANY ('{evaluated,submitted}'::text[]))) DESC, sq.updated_at DESC, sq.id
+                                            Sort Method: quicksort  Memory: 17kB
+                                            Buffers: shared hit=53
+                                            ->  Nested Loop  (cost=4.31..36.14 rows=2 width=74) (actual time=1.787..2.640 rows=11 loops=1)
+                                                  Buffers: shared hit=53
+                                                  ->  Index Scan using practice_owner_recent on practice_sessions s  (cost=0.14..8.41 rows=1 width=16) (actual time=0.217..0.289 rows=17 loops=1)
+                                                        Index Cond: (user_id = (InitPlan 2).col1)
+                                                        Filter: ((user_id = (InitPlan 3).col1) OR has_role((InitPlan 4).col1, 'admin'::text))
+                                                        Buffers: shared hit=3
+                                                  ->  Bitmap Heap Scan on practice_session_questions sq  (cost=4.16..27.70 rows=2 width=88) (actual time=0.119..0.126 rows=1 loops=17)
+                                                        Recheck Cond: (s.id = session_id)
+                                                        Filter: ((attempt_status <> 'unattempted'::text) AND ((ANY (session_id = (hashed SubPlan 12).col1)) OR has_role((InitPlan 13).col1, 'admin'::text) OR has_role((InitPlan 14).col1, 'admin'::text)))
+                                                        Rows Removed by Filter: 8
+                                                        Heap Blocks: exact=30
+                                                        Buffers: shared hit=50
+                                                        ->  Bitmap Index Scan on idx_psq_session  (cost=0.00..4.16 rows=2 width=0) (actual time=0.010..0.010 rows=9 loops=17)
+                                                              Index Cond: (session_id = s.id)
+                                                              Buffers: shared hit=17
+                                                        SubPlan 12
+                                                          ->  Index Scan using practice_owner_recent on practice_sessions ps  (cost=0.20..8.47 rows=1 width=16) (actual time=0.034..0.216 rows=17 loops=1)
+                                                                Index Cond: (user_id = (InitPlan 9).col1)
+                                                                Filter: ((user_id = (InitPlan 10).col1) OR has_role((InitPlan 11).col1, 'admin'::text))
+                                                                Buffers: shared hit=3
+                                                                InitPlan 9
+                                                                  ->  Result  (cost=0.00..0.02 rows=1 width=16) (actual time=0.009..0.011 rows=1 loops=1)
+                                                                InitPlan 10
+                                                                  ->  Result  (cost=0.00..0.02 rows=1 width=16) (actual time=0.008..0.068 rows=1 loops=1)
+                                                                InitPlan 11
+                                                                  ->  Result  (cost=0.00..0.02 rows=1 width=16) (never executed)
+Planning Time: 1.775 ms
+Execution Time: 102.583 ms
