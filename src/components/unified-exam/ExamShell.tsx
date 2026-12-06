@@ -18,12 +18,13 @@ interface Props {
   change:(id:string,value:unknown,part?:string)=>void;
   submit:()=>Promise<void>;
   scrollRef?:RefObject<HTMLDivElement>;
+  saving?:boolean; failed?:boolean;
   connected?:boolean;
   deadline?:string|null;
   overlay?:ReactNode;
 }
 
-export default function ExamShell({exam,answers,activeId,activePart,flags,navigate,flag,change,submit,scrollRef,connected,deadline,overlay}:Props) {
+export default function ExamShell({exam,answers,activeId,activePart,flags,navigate,flag,change,submit,scrollRef,connected,deadline,overlay,saving,failed}:Props) {
   const localRef=useRef<HTMLDivElement>(null);
   const panel=scrollRef ?? localRef;
   const {focusMode}=useExamMode();
@@ -45,6 +46,7 @@ export default function ExamShell({exam,answers,activeId,activePart,flags,naviga
         answeredCount={new Set(filled.map(a=>a.questionId)).size}
         totalParts={exam.questions.reduce((n,q)=>n+(q.subQuestions?.length || 1),0)}
         answeredParts={filled.length} onSubmit={finish} isConnected={connected}/>
+      <div role="status" className="px-4 text-xs">{failed?'Draft waiting to sync':saving?'Saving…':'No unsaved edits'}</div>
       <nav className="lg:hidden flex gap-2 p-2">
         <select aria-label="Go to question" className="min-w-0 flex-1 border rounded" value={active.id} onChange={e=>navigate(e.target.value)}>
           {exam.questions.map(q=><option key={q.id} value={q.id}>Question {q.questionNumber} {flags.has(q.id)?'⚑':''}</option>)}

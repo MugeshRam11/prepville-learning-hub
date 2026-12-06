@@ -9,7 +9,7 @@ import ExamSyncOverlay from '@/components/unified-exam/ExamSyncOverlay';
 import ExamShell from '@/components/unified-exam/ExamShell';
 import { ExamModeProvider, useExamMode } from '@/contexts/ExamModeContext';
 import { ExamSyncProvider, useExamSync } from '@/contexts/ExamSyncContext';
-import { useAutoSave } from '@/hooks/useAutoSave';
+import {useAssessmentDrafts} from '@/hooks/useAssessmentDrafts';
 
 import { 
   UnifiedExamData, 
@@ -53,9 +53,11 @@ const UnifiedMockExamContent = () => {
   
   const rightPanelRef = useRef<HTMLDivElement>(null);
 
-  const { isSaving, lastSaved, saveNow, loadSavedAnswers } = useAutoSave(answers, {
-    testId: examData?.id || '',
-    enabled: config.autoSaveEnabled
+  const [run,setRun]=useState<{id:string;deadline_at:string}|null>(null);
+  const latest=useRef<UnifiedAnswer[]>([]);
+  const {cachePrefix,enqueue,beforeSubmit,isSaving,saveFailed}=useAssessmentDrafts(async(id,draft)=>{
+    const {data,error}=await supabase.rpc('save_mock_draft',{p_run:id,p_answers:JSON.parse(draft.answer)});
+    if(error || !data) throw new Error(error?.message || 'Could not save mock answers');
   });
 
   const safeParseConfig = (cfg: any) => {
@@ -141,6 +143,22 @@ const UnifiedMockExamContent = () => {
               .eq('id', resolvedTestId)
               .single();
             
+            const opened=await supabase.rpc('open_mock_run',{p_test:resolvedTestId});
+            if(opened.error || !opened.data) throw opened.error || new Error('Could not start exam');
+            const attempt=opened.data;
+            cachePrefix.current='mock-draft/'+attempt.owner_id+'/';
+            let restored=attempt.answers as unknown as UnifiedAnswer[];
+            try {
+              const local=localStorage.getItem(cachePrefix.current+attempt.id);
+              if(local){
+                const draft=JSON.parse(local);
+                restored=JSON.parse(draft.answer);
+                enqueue(attempt.id,draft);
+              }
+            } catch {toast.warning('Using the last server draft.');}
+            latest.current=restored;
+            setAnswers(restored);
+            setRun(attempt);
             setExamData({
               id: resolvedTestId,
               title: testMeta?.title || title || 'Mock Examination',
@@ -179,29 +197,6 @@ const UnifiedMockExamContent = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedTestId]);
 
-  // Load saved answers
-  useEffect(() => {
-    if (!examData) return;
-    const saveKey = `unifiedExam_${examData.id}`;
-    const savedData = localStorage.getItem(saveKey);
-    if (savedData) {
-      try {
-        const parsed = JSON.parse(savedData);
-        setAnswers(parsed.answers || []);
-      } catch (e) { console.error('Failed to load saved answers'); }
-    }
-  }, [examData?.id]);
-
-  // Auto-save
-  useEffect(() => {
-    if (!examData) return;
-    const saveKey = `unifiedExam_${examData.id}`;
-    const interval = setInterval(() => {
-      localStorage.setItem(saveKey, JSON.stringify({ answers }));
-    }, 10000);
-    return () => clearInterval(interval);
-  }, [answers, examData?.id]);
-
   // Scroll-sync from IntersectionObserver
   useEffect(() => {
     const handleScrollSync = (e: Event) => {
@@ -218,13 +213,16 @@ const UnifiedMockExamContent = () => {
   const handleAnswerChange = (questionId: string, value: any, subQuestionId?: string) => {
     if (!hasStartedExam) setHasStartedExam(true);
     
-    setAnswers(prev => {
+    if(!run) return;
+    const prev=latest.current;
+    const update=()=>{
       const existingIndex = prev.findIndex(
         a => a.questionId === questionId && a.subQuestionId === subQuestionId
       );
       const newAnswer: UnifiedAnswer = {
         questionId, subQuestionId,
-        answerType: getDefaultAnswerBlockType(),
+        answerType: examData?.questions.find(q=>q.id===questionId)?.subQuestions?.find(p=>p.id===subQuestionId)?.answerBlockType ??
+          examData?.questions.find(q=>q.id===questionId)?.answerBlockType ?? getDefaultAnswerBlockType(),
         content: value,
         wordCount: typeof value === 'string' ? value.trim().split(/\s+/).filter(Boolean).length : 0,
         timestamp: new Date()
@@ -235,7 +233,10 @@ const UnifiedMockExamContent = () => {
         return updated;
       }
       return [...prev, newAnswer];
-    });
+    };
+    latest.current=update();
+    setAnswers(latest.current);
+    enqueue(run.id,{answer:JSON.stringify(latest.current),seconds:0});
   };
 
   const handleNavigate = (questionId: string, subQuestionId?: string) => {
@@ -281,41 +282,13 @@ const UnifiedMockExamContent = () => {
       return;
     }
     
-    await saveNow();
-    
-    if (syncContext) {
-      try { await syncContext.submitExam(); } catch (error) {
-        console.error('Failed to sync submission:', error);
-      }
-    }
-    
-    localStorage.removeItem(`unifiedExam_${examData.id}`);
-    const timeSpent = Math.floor((new Date().getTime() - startTime.getTime()) / (1000 * 60));
-    
+    if(!run) return;
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { toast.error('Not authenticated'); return; }
-
-      const { data: attemptData, error: attemptError } = await supabase
-        .from('test_attempts')
-        .insert({
-          user_id: user.id, test_id: examData.id, answers: answers as any,
-          score: 0, total_questions: getTotalQuestionSlots(),
-          time_taken_seconds: timeSpent * 60,
-          completed_at: new Date().toISOString(), submission_status: 'submitted'
-        })
-        .select().single();
-
-      if (attemptError || !attemptData) {
-        toast.error(`Failed to save submission: ${attemptError?.message || 'No data returned'}`);
-        return;
-      }
-
-      await supabase.from('exam_evaluations').insert({
-        test_attempt_id: attemptData.id, student_id: user.id,
-        test_id: examData.id, evaluation_status: 'pending_review'
-      });
-
+      await beforeSubmit();
+      const result=await supabase.rpc('finish_mock_run',{p_run:run.id});
+      if(result.error || !result.data) throw result.error || new Error('No receipt');
+      const attemptData={id:result.data};
+      try { await syncContext.submitExam(); } catch { toast.warning('Submission saved. Live status could not refresh.'); }
       navigate('/mock-exams/submitted', {
         state: { testTitle: examData.title, attemptId: attemptData.id }
       });
@@ -331,26 +304,6 @@ const UnifiedMockExamContent = () => {
       syncContext.updateCurrentQuestion(activeQuestionId, activeSubQuestionId || undefined);
     }
   }, [activeQuestionId, activeSubQuestionId, syncContext]);
-
-  const getAnsweredCount = () => {
-    return answers.filter(a => {
-      const content = a.content;
-      if (typeof content === 'string') return content.trim().length > 0;
-      if (typeof content === 'object' && content !== null) return Object.keys(content).length > 0;
-      return false;
-    }).length;
-  };
-
-  const getTotalQuestionSlots = () => {
-    if (!examData) return 0;
-    return examData.questions.reduce((total, q) => {
-      if (q.subQuestions && q.subQuestions.length > 0) return total + q.subQuestions.length;
-      return total + 1;
-    }, 0);
-  };
-
-  // Get active question object
-  const activeQuestion = examData?.questions.find(q => q.id === activeQuestionId) || null;
 
   const loadingScreen = (
     <div className="h-screen flex items-center justify-center bg-gradient-to-br from-indigo-100 via-violet-50 to-sky-100 dark:from-indigo-950/30 dark:via-violet-950/20 dark:to-sky-950/30">
@@ -373,7 +326,7 @@ const UnifiedMockExamContent = () => {
   if (isLoading || !examData) return loadingScreen;
   return <ExamShell exam={examData} answers={answers} activeId={activeQuestionId} activePart={activeSubQuestionId}
     flags={flaggedQuestions} navigate={handleNavigate} flag={handleToggleFlag} change={handleAnswerChange}
-    submit={handleSubmit} scrollRef={rightPanelRef} connected={syncContext.isConnected}
+    submit={handleSubmit} saving={isSaving} failed={saveFailed} deadline={run?.deadline_at} scrollRef={rightPanelRef} connected={syncContext.isConnected}
     overlay={<ExamSyncOverlay onForceNavigate={()=>navigate('/mock-exams/select')}/>}/>;
 };
 

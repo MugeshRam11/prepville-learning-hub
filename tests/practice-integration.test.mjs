@@ -29,6 +29,8 @@ test('Practice migrations, authoring, student ownership, evaluation and 10k cata
     catch(error) { throw new Error(file+': '+error.message,{cause:error}); }
   }
   const admin=randomUUID(),student=randomUUID(),other=randomUUID();
+  const scrubbed=await row(`select practice_private.prompt_config('{"zones":[{"id":"z","answer":"private"}],"answers":{"z":"a"},"hint":"private"}') prompt`);
+  assert.deepEqual(scrubbed.prompt,{zones:[{id:'z'}]});
   await db.query('insert into auth.users values ($1),($2),($3)',[admin,student,other]);
   await db.query("insert into user_roles values ($1,'admin')",[admin]);
   await db.query("insert into student_accounts(user_id,myp_year,completed_at) values($1,3,now()),($2,3,now())",[student,other]);
@@ -131,8 +133,19 @@ test('Practice migrations, authoring, student ownership, evaluation and 10k cata
     assert.equal((await row('select * from submit_practice_question_answer($1,$2,0)',[attempt.session_question_id,answer])).is_correct,true);
   }
   await assert.rejects(db.query('select review_practice_part($1,$2,1)',[qs[1].id,parts[1].id]));
-  const pendingMock=randomUUID();
-  await db.query("insert into test_attempts values($1,$2,$3,now(),'submitted')",[pendingMock,student,mock]);
+  const run=(await row('select open_mock_run($1) r',[mock])).r;
+  await row('select save_mock_draft($1,$2)',[run.id,JSON.stringify([{questionId:mockQuestion,content:'3',awarded_mark:999}])]);
+  assert.equal((await row('select open_mock_run($1) r',[mock])).r.answers[0].content,'3');
+  await as('authenticated',other);
+  await assert.rejects(row('select finish_mock_run($1)',[run.id]));
+  await as('authenticated',student);
+  await assert.rejects(db.query("insert into test_attempts(id,user_id,test_id,score) values($1,$2,$3,999)",[randomUUID(),student,mock]));
+  for(let i=0;i<2;i++) assert.equal((await row('select finish_mock_run($1) id',[run.id])).id,run.id);
+  await assert.rejects(row("select save_mock_draft($1,'[]')",[run.id]));
+  const receipt=await row('select * from test_attempts where id=$1',[run.id]);
+  assert.equal(receipt.score,0);
+  assert.equal(receipt.answers[0].awarded_mark,undefined);
+  assert.equal((await db.query("update exam_evaluations set final_score=999 returning *")).rows.length,0);
   assert.equal((await row("select status from completed_assessments where source='admin_mock'")).status,'pending_review');
   await as('postgres');
   await db.exec("begin; insert into question_bank(myp_year,unit,keywords,difficulty,topic,question_text,is_published,review_status) select 'Year 2','Number sense',array['ratio','proportion'],'medium','Fractions','Synthetic '||i,true,'approved' from generate_series(1,10000) i; insert into question_answer_keys(question_id,answer_key) select id,'1' from question_bank where topic='Fractions'; commit; analyze question_bank");

@@ -1,3 +1,4 @@
+import {useAssessmentDrafts} from '@/hooks/useAssessmentDrafts';
 import EvaluationAnswerRenderer from '@/components/admin/EvaluationAnswerRenderer';
 import ExamShell from '@/components/unified-exam/ExamShell';
 import {ExamModeProvider} from '@/contexts/ExamModeContext';
@@ -109,7 +110,7 @@ const PracticeSessionWorkspace: React.FC = () => {
   // Interaction State
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [flaggedIds, setFlaggedIds] = useState<Set<string>>(new Set());
-  const [isSaving, setIsSaving] = useState(false);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
   const [showFinishDialog, setShowFinishDialog] = useState(false);
@@ -117,7 +118,7 @@ const PracticeSessionWorkspace: React.FC = () => {
 
   // Time tracking
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const cachePrefix = useRef('');
+
   const focusedAt = useRef(Date.now());
   const focusedItem = useRef('');
   const perQuestionSeconds = useRef(new Map<string,number>());
@@ -130,41 +131,13 @@ const PracticeSessionWorkspace: React.FC = () => {
     }
     return perQuestionSeconds.current.get(id) || 0;
   };
-  const dirty = useRef(new Map<string, { answer: string; seconds: number }>());
-  const saving = useRef<Promise<void> | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  const [saveFailed,setSaveFailed] = useState(false);
-  const answerRef = useRef(answers);
-  const flush = useCallback(async () => {
-    clearTimeout(timer.current);
-    if (saving.current) return saving.current;
-    const persist = async () => {
-      while (dirty.current.size) {
-        const [id, draft] = dirty.current.entries().next().value!;
-        const {error,data} = await supabase.rpc('save_practice_draft_answer', {
-          p_session_question_id: id, p_answer: draft.answer, p_time_spent_seconds: draft.seconds
-        });
-        if (error || !data) throw new Error(error?.message || 'Draft could not be saved');
-        if (dirty.current.get(id) === draft) {
-          dirty.current.delete(id);
-          const key = cachePrefix.current + id;
-          try { if (localStorage.getItem(key) === JSON.stringify(draft)) localStorage.removeItem(key); }
-          catch { /* The server acknowledged this draft even if local storage is unavailable. */ }
-        }
-      }
-    };
-    setIsSaving(true);
-    saving.current = persist().then(() => setSaveFailed(false)).catch(error => {
-      setSaveFailed(true);
-      throw error;
-    }).finally(() => { saving.current = null; setIsSaving(false); });
-    return saving.current;
-  }, []);
-  useEffect(() => {
-    const protect = (event: BeforeUnloadEvent) => { if (dirty.current.size) event.preventDefault(); };
-    window.addEventListener('beforeunload',protect);
-    return () => { window.removeEventListener('beforeunload',protect); if (dirty.current.size) void flush().catch(() => toast.error('Draft save failed')); };
-  },[flush]);
+  const answerRef=useRef(answers);
+  const {dirty,cachePrefix,enqueue,flush,beforeSubmit,isSaving,saveFailed}=useAssessmentDrafts(async(id,draft)=>{
+    const {error,data}=await supabase.rpc('save_practice_draft_answer',{
+      p_session_question_id:id,p_answer:draft.answer,p_time_spent_seconds:draft.seconds
+    });
+    if(error || !data) throw new Error(error?.message || 'Draft could not be saved');
+  });
 
   // Solutions map for submitted questions
   const [solutionsMap, setSolutionsMap] = useState<Record<string, RevealedSolution[]>>({});
@@ -328,12 +301,7 @@ const PracticeSessionWorkspace: React.FC = () => {
     answerRef.current = {...answerRef.current, [id]: response};
     setAnswers(answerRef.current);
     const draft = {answer: JSON.stringify(response), seconds: recordTime(id)};
-    dirty.current.set(id,draft);
-    try { localStorage.setItem(cachePrefix.current + id, JSON.stringify(draft)); }
-    catch { toast.warning('This browser cannot keep an offline copy of your draft.'); }
-    setIsSaving(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush().catch(() => toast.error('Draft save failed. Retry before leaving.')), 400);
+    enqueue(id,draft);
   };
 
   // Submit Current Question
@@ -394,12 +362,7 @@ const PracticeSessionWorkspace: React.FC = () => {
     if (!sessionId) return;
     setIsCompleting(true);
     try {
-      try { await flush(); }
-      catch (error) {
-        if (!(error as Error).message?.includes('Paper deadline passed')) throw error;
-        toast.warning('Time expired. Only answers synced before the deadline will count.');
-        dirty.current.clear();
-      }
+      await beforeSubmit();
       const { data, error } = await supabase.rpc('complete_practice_session', {
         p_session_id: sessionId
       });
@@ -492,7 +455,7 @@ const PracticeSessionWorkspace: React.FC = () => {
       activeId={currentQ.id} activePart={activePart} flags={flaggedIds} flag={toggleFlag}
       navigate={(id,part)=>{setCurrentIndex(questions.findIndex(q=>q.id===id));setActivePart(part ?? null);}}
       change={(id,value,part)=>{if(id===currentQ.id) handleAnswerChange(part ?? currentQ.question_id,value);}}
-      deadline={session.deadline_at} submit={handleCompleteSession}/></ExamModeProvider>;
+      saving={isSaving} failed={saveFailed} deadline={session.deadline_at} submit={handleCompleteSession}/></ExamModeProvider>;
   }
 
   const isCurrentSubmitted = session?.is_completed || currentQ.attempt_status === 'submitted' || currentQ.attempt_status === 'evaluated';

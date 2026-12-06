@@ -42,8 +42,15 @@ test('admin CSV import and publication, mobile selection, draft resume and paper
         if(path==='/auth/v1/user') data={id:student,role:'authenticated',aud:'authenticated',user_metadata:{},app_metadata:{}};
         if(path==='mock_tests') data={id:mock,title:'Synthetic mock exam',subject:'mathematics',topic:'Algebra'};
         if(path==='rpc/student_mock_prompts') data=(await db.query("select student_mock_prompts($1::uuid[]) as prompt",[body.p_tests])).rows.map(r=>r.prompt);
-        if(path==='test_attempts' && req.method()==='POST') { mockAttempt={...body,id:randomUUID()}; data=mockAttempt; }
-        if(path==='exam_evaluations' && req.method()==='POST') mockEvaluation=body;
+        if(path==='rpc/open_mock_run') data=(await db.query('select open_mock_run($1) r',[body.p_test])).rows[0].r;
+        if(path==='rpc/save_mock_draft') data=(await db.query('select save_mock_draft($1,$2) ok',[body.p_run,JSON.stringify(body.p_answers)])).rows[0].ok;
+        if(path==='rpc/finish_mock_run'){
+          data=(await db.query('select finish_mock_run($1) id',[body.p_run])).rows[0].id;
+          mockAttempt=(await db.query('select * from test_attempts where id=$1',[data])).rows[0];
+          await login(admin);
+          mockEvaluation=(await db.query('select * from exam_evaluations where test_attempt_id=$1',[data])).rows[0];
+          await login(student);
+        }
         if(path==='rpc/start_single_question_attempt') data=(await db.query('select * from start_single_question_attempt($1)',[body.p_question_id])).rows;
         if(path==='rpc/submit_practice_question_answer') data=(await db.query('select * from submit_practice_question_answer($1,$2,$3)',[body.p_session_question_id,body.p_answer,body.p_time_spent_seconds])).rows;
         if(path==='student_accounts') data=(await db.query('select * from student_accounts where user_id=$1',[student])).rows;
@@ -140,7 +147,9 @@ test('admin CSV import and publication, mobile selection, draft resume and paper
     await page.getByRole('button',{name:'Submit Exam',exact:true}).click();
     await expect(page.getByText('Practice Session Summary')).toBeVisible();
     await expect(page.getByText('3%',{exact:true})).toBeVisible();
-    await db.query("insert into test_attempts values($1,$2,$3,now(),'submitted')",[randomUUID(),student,mock]);
+    await login(admin);
+    await db.query("insert into test_attempts(id,user_id,test_id,completed_at,submission_status) values($1,$2,$3,now(),'submitted')",[randomUUID(),student,mock]);
+    await login(student);
     await page.goto('/completed-tests');
     await expect(page.getByText('Pending review',{exact:true})).toBeVisible();
     await expect(page.getByText('2 / 60 (3%)')).toBeVisible();

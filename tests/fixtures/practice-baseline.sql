@@ -42,3 +42,7 @@ alter table profiles add column email text,add column avatar_id integer,add colu
 alter table mock_tests add column title text;
 create table test_attempts(id uuid primary key,user_id uuid,test_id uuid,completed_at timestamptz,submission_status text);
 create table exam_evaluations(test_attempt_id uuid,student_id uuid,evaluation_status text,final_score numeric,final_marks jsonb,created_at timestamptz default now());
+
+alter table mock_tests add column time_limit_minutes integer,add column is_archived boolean default false;
+alter table test_attempts add column answers jsonb,add column score integer,add column total_questions integer,add column time_taken_seconds integer;
+alter table exam_evaluations add column test_id uuid;

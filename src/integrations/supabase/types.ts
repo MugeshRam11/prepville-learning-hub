@@ -2816,6 +2816,9 @@ export type Database = {
           total_questions: number
         }[]
       }
+      open_mock_run: { Args:{p_test:string}; Returns:{id:string;owner_id:string;deadline_at:string;answers:Json} }
+      save_mock_draft: { Args:{p_run:string;p_answers:Json}; Returns:boolean }
+      finish_mock_run: { Args:{p_run:string}; Returns:string }
       import_practice_questions: { Args: {p_batch:string;p_questions:Json}; Returns:number }
       practice_review_v2: { Args: {p_session_question_id:string}; Returns: {part_label:string;answer_key:string;solution:string;marking_rubric:Json;editor_config:Json;answer_type:string;answer:Json;earned:number|null;maximum:number}[] }
       study_hints: { Args: { p_item: string }; Returns: {component: string; hint: string}[] }
